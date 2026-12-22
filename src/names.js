@@ -1,0 +1,444 @@
+// Находит в файле объявления и использования имён и решает, какая это переменная.
+// Правила видимости из `dzyga-specs`: `def` не видит переменные файла, а переменная,
+// созданная в `if`, цикле или блоке, после `end` не видна.
+
+const { tokenize } = require('./tokens');
+
+const TYPES = new Set(['class', 'struct', 'enum', 'module', 'mixin', 'actor', 'error', 'config', 'supervisor']);
+const TYPE_WORDS = new Set(['actor', 'error', 'config', 'supervisor']);
+const MODIFIERS = new Set(
+  ['private', 'internal', 'writable', 'lazy', 'abstract', 'secret', 'key', 'main', 'single'],
+);
+const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=']);
+const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[']);
+
+/**
+ * Объявление: `{ name, kind, start, end, owner, fullName, params, parents, type, value }`.
+ * `owner` это полное имя типа или модуля, у переменных его нет.
+ *
+ * Использование: `{ name, kind, start, end, path, ... }`, где `kind`:
+ * - `local`: переменная этого файла, она в `target`;
+ * - `bare`: имя без точки, не переменная;
+ * - `member`: имя после точки, слева `receiver`;
+ * - `const`: класс, модуль или константа, полное имя в `name`;
+ * - `named`: имя аргумента, функция в `callee`;
+ * - `symbol`, `decorator`, `macro`, `self`.
+ */
+function analyze(text) {
+  const tokens = tokenize(text);
+  // Поле могут объявить ниже метода, поэтому сначала собираем поля.
+  const { decls } = pass(tokens, new Set());
+  const fields = new Set(decls.filter((d) => d.kind === 'field').map((d) => `${d.owner}.${d.name}`));
+  return pass(tokens, fields);
+}
+
+function pass(tokens, fields) {
+  let lineIndent = 0;
+  let lineStart = 0;
+  const decls = [];
+  const refs = [];
+  const frames = [newFrame('file', { barrier: true })];
+  const marks = new Map(); // Номер токена → что здесь объявлено.
+  const parens = [];
+  const assigned = [];
+  const tokenRefs = new Array(tokens.length);
+
+  const top = () => frames.at(-1);
+  const path = () => frames.findLast((f) => f.type)?.type ?? '';
+  const is = (i, ...texts) => ['op', 'keyword'].includes(tokens[i]?.type) && texts.includes(tokens[i].text);
+  const isName = (i) => tokens[i]?.type === 'name';
+  const isConst = (i) => tokens[i]?.type === 'const';
+  const isLineEnd = (i) => !tokens[i] || tokens[i].type === 'newline';
+
+  /** Начинается ли здесь новая команда. */
+  const startsStatement = (i) =>
+    isLineEnd(i - 1) || is(i - 1, 'then', 'else', 'do', 'begin', 'finally', '{') || tokens[i - 1].closesParams === true;
+  const startsDeclaration = (i) => {
+    while (isName(i - 1) && MODIFIERS.has(tokens[i - 1].text)) i--;
+    return startsStatement(i);
+  };
+
+  function newFrame(kind, extra) {
+    return { kind, close: 'end', indent: lineIndent, params: new Map(), vars: new Map(), ...extra };
+  }
+
+  function push(kind, extra) {
+    frames.push(newFrame(kind, extra));
+    return top();
+  }
+
+  function close(text) {
+    const index = frames.findLastIndex((f) => f.close === text && f.kind !== 'file');
+    if (index > 0) frames.length = index;
+  }
+
+  function declare(i, kind, extra) {
+    const token = tokens[i];
+    const decl = { name: token.text, kind, start: token.start, end: token.end, ...extra };
+    decls.push(decl);
+    tokenRefs[i] = { kind: 'local', name: decl.name, target: decl };
+    return decl;
+  }
+
+  function declareLocal(i, kind, vars, extra) {
+    const decl = declare(i, kind, { path: path(), ...extra });
+    if (decl.name !== '_') vars.set(decl.name, decl);
+    return decl;
+  }
+
+  function lookup(name) {
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const found = frames[i].vars.get(name) ?? frames[i].params.get(name);
+      if (found || frames[i].barrier) return found;
+    }
+  }
+
+  function refer(i, kind, extra) {
+    const token = tokens[i];
+    const ref = { name: token.text, kind, start: token.start, end: token.end, path: path(), ...extra };
+    refs.push(ref);
+    tokenRefs[i] = ref;
+    return ref;
+  }
+
+  /** Тип после `:`, например `Http::Url`. Для кортежей и лямбд `undefined`. */
+  function typeAfter(i) {
+    if (!is(i, ':')) return undefined;
+    i++;
+    while (isName(i) && ['borrow', 'mut', 'move'].includes(tokens[i].text)) i++;
+    return isConst(i) ? { name: constName(i), path: path() } : undefined;
+  }
+
+  function constName(i) {
+    let name = tokens[i].text;
+    while (is(i + 1, '::') && isConst(i + 2)) {
+      i += 2;
+      name += `::${tokens[i].text}`;
+    }
+    return name;
+  }
+
+  function lastConst(i) {
+    while (is(i + 1, '::') && isConst(i + 2)) i += 2;
+    return i;
+  }
+
+  /** Номер закрывающей скобки для открывающей в `i`. */
+  function closing(i) {
+    let depth = 0;
+    for (let j = i; j < tokens.length; j++) {
+      if (is(j, '(', '[', '{', '#{')) depth++;
+      if (is(j, ')', ']', '}', '}#') && --depth === 0) return j;
+    }
+    return -1;
+  }
+
+  /** Отмечает параметры между скобками. Возвращает место после закрывающей. */
+  function markParams(open, kind, frame, owner) {
+    const end = closing(open);
+    if (end < 0) return open + 1;
+    let depth = 0;
+    for (let i = open; i < end; i++) {
+      if (is(i, '(', '[', '{', '#{')) depth++;
+      if (is(i, ')', ']', '}', '}#')) depth--;
+      let before = i - 1;
+      while (before > open && (is(before, '&') || tokens[before].type === 'newline')) before--;
+      if (depth === 1 && isName(i) && (before === open || is(before, ','))) {
+        marks.set(i, () => {
+          const decl = declareLocal(i, kind, frame.params, { type: typeAfter(i + 1) });
+          owner?.params.push(decl);
+        });
+      }
+    }
+    return end + 1;
+  }
+
+  function markBlockParams(i, frame) {
+    if (!is(i, '|')) return;
+    for (let j = i + 1; !isLineEnd(j); j++) {
+      if (is(j, '|')) {
+        tokens[j].closesParams = true;
+        return;
+      }
+      if (isName(j) && !is(j - 1, ':')) {
+        marks.set(j, () => declareLocal(j, 'param', frame.params, { type: typeAfter(j + 1) }));
+      }
+    }
+  }
+
+  function openType(kind, i) {
+    const last = lastConst(i);
+    const outer = path();
+    const fullName = (outer ? `${outer}::` : '') + constName(i);
+    for (let j = i; j < last; j += 2) marks.set(j, () => refer(j, 'const', { name: fullName }));
+    marks.set(last, () => {
+      const decl = declare(last, kind, { owner: outer, fullName, parents: [] });
+      const base = isLineEnd(last + 1) || !is(last + 1, '(') ? last + 1 : closing(last + 1) + 1;
+      if (is(base, '<') && isConst(base + 1)) decl.parents.push(constName(base + 1));
+      push(kind, { barrier: true, type: fullName, decl });
+    });
+  }
+
+  function openMethod(i, kind) {
+    const abstract = isName(i - 1) && tokens[i - 1].text === 'abstract';
+    let at = i + 1;
+    if (is(at, 'self') && is(at + 1, '.')) at += 2;
+    const operator = tokens[at]?.type === 'op' && OPERATOR_METHODS.has(tokens[at].text);
+    if (!isName(at) && !isConst(at) && !operator) {
+      push(kind, { barrier: true });
+      return;
+    }
+    let after = at + 1;
+    if (tokens[at].text === '[' && is(after, ']')) after++;
+    const setter = is(after, '=') && !tokens[after].space && is(after + 1, '(');
+    if (setter) after++;
+    const owner = path();
+    marks.set(at, () => {
+      const decl = declare(at, kind === 'def' ? (owner ? 'method' : 'function') : kind, {
+        owner, path: owner, setter, params: [],
+      });
+      const frame = push(kind, { barrier: true, oneLine: abstract });
+      if (is(after, '(')) after = markParams(after, 'param', frame, decl);
+      decl.type = typeAfter(after);
+    });
+  }
+
+  /** Имя в начале команды, которое создаёт или меняет переменную. */
+  function assignment(i) {
+    // `count, sum = stats(...)`
+    let last = i;
+    while (is(last + 1, ',') && isName(last + 2)) last += 2;
+    if (last > i && !is(last + 1, '=')) return false;
+    const typed = is(i + 1, ':') && tokens[i + 1].space;
+    let equals = last + 1;
+    if (typed) while (!isLineEnd(equals) && !is(equals, '=')) equals++;
+    if (!typed && !is(equals, '=')) return false;
+
+    for (let j = i; j <= last; j += 2) {
+      marks.set(j, () => {
+        const { text } = tokens[j];
+        const known = !typed && lookup(text);
+        if (known) refer(j, 'local', { target: known, write: true });
+        else if (!typed && fields.has(`${path()}.${text}`)) refer(j, 'bare', { write: true });
+        else {
+          const decl = declareLocal(j, 'variable', top().vars, { type: typeAfter(j + 1) });
+          if (!decl.type && last === i && is(equals, '=')) assigned.push([decl, equals + 1]);
+        }
+      });
+    }
+    return true;
+  }
+
+  function keyword(i) {
+    const { text } = tokens[i];
+    const frame = top();
+    const starts = startsStatement(i);
+    switch (text) {
+      case 'def':
+      case 'macro':
+        return openMethod(i, text);
+      case 'class':
+      case 'struct':
+      case 'enum':
+      case 'module':
+      case 'mixin':
+        if (isConst(i + 1)) openType(text, i + 1);
+        return;
+      case 'include':
+        for (let j = i + 1; isConst(j); j = lastConst(j) + 2) {
+          frame.decl?.parents.push(constName(j));
+          if (!is(lastConst(j) + 1, ',')) break;
+        }
+        return;
+      case 'if':
+      case 'case':
+        // После значения это `if` в конце строки, у него нет `end`.
+        if (starts || (tokens[i - 1].type === 'op' && !is(i - 1, ')', ']', '}', '}#', '?')) || is(i - 1, 'try', 'elsif')) {
+          push(text);
+        }
+        return;
+      case 'while':
+      case 'begin':
+      case 'quote':
+        push(text);
+        return;
+      case 'for': {
+        const loop = push(text);
+        for (let j = i + 1; !isLineEnd(j) && !is(j, 'in'); j++) {
+          if (isName(j)) marks.set(j, () => declareLocal(j, 'variable', loop.params));
+        }
+        return;
+      }
+      case 'do':
+        // У лямбды `->(x) do` место для параметров уже есть.
+        markBlockParams(i + 1, tokens[i].lambda ? frame : push(text));
+        return;
+      case 'elsif':
+      case 'else':
+        frame.vars = new Map();
+        return;
+      case 'in':
+        if (!starts) return;
+        frame.vars = new Map();
+        for (let j = i + 1; !isLineEnd(j) && !is(j, 'then', 'if'); j++) {
+          if (isName(j)) marks.set(j, () => declareLocal(j, 'variable', frame.vars));
+        }
+        return;
+      case 'rescue':
+        if (starts && isName(i + 1) && (is(i + 2, ':', 'then') || isLineEnd(i + 2))) {
+          marks.set(i + 1, () => declareLocal(i + 1, 'variable', frame.vars, { type: typeAfter(i + 2) }));
+        }
+        return;
+      case 'self':
+        tokenRefs[i] = { kind: 'self', path: path() };
+        return;
+      case 'end':
+        close('end');
+    }
+  }
+
+  function operator(i) {
+    const { text } = tokens[i];
+    if (text === '->') {
+      const after = is(i + 1, '(') ? closing(i + 1) + 1 : i + 1;
+      if (after > 0 && is(after, '{', 'do')) {
+        const frame = push('lambda', { close: is(after, '{') ? '}' : 'end' });
+        if (is(i + 1, '(')) markParams(i + 1, 'param', frame);
+        tokens[after].lambda = true;
+      }
+    } else if (text === '{') {
+      markBlockParams(i + 1, tokens[i].lambda ? top() : push('block', { close: '}' }));
+    } else if (text === '#{') {
+      push('code', { close: '}#' });
+    } else if (text === '}' || text === '}#') {
+      close(text);
+    } else if (text === '(') {
+      const glued = i > 0 && !tokens[i].space;
+      parens.push(glued ? tokenRefs[i - 1] : undefined);
+    } else if (text === ')') {
+      // Для `User.new(...).name` запоминаем, что вызвали перед скобками.
+      tokenRefs[i] = parens.pop();
+    }
+  }
+
+  function constant(i) {
+    if (startsStatement(i) && is(i + 1, '=')) {
+      const owner = path();
+      const { text } = tokens[i];
+      const decl = declare(i, 'constant', { owner, path: owner, fullName: owner ? `${owner}::${text}` : text });
+      assigned.push([decl, i + 2]);
+      return;
+    }
+    const outer = is(i - 1, '::') && isConst(i - 2) ? tokenRefs[i - 2] : undefined;
+    refer(i, 'const', { name: (outer ? `${outer.fullName ?? outer.name}::` : '') + tokens[i].text });
+  }
+
+  function name(i) {
+    const { text } = tokens[i];
+    const frame = top();
+    if (is(i - 1, '.', '?.')) {
+      refer(i, 'member', { receiver: tokenRefs[i - 2], hasReceiver: true, write: is(i + 1, '=') });
+      return;
+    }
+    if (startsDeclaration(i)) {
+      if (TYPE_WORDS.has(text) && isConst(i + 1)) return openType(text, i + 1);
+      if (text === 'decorator' && isName(i + 1)) return openMethod(i, 'decorator');
+      if ((text === 'extend' || text === 'patch') && isConst(i + 1)) {
+        marks.set(lastConst(i + 1), () => {
+          constant(lastConst(i + 1));
+          push(text, { barrier: true, type: constName(i + 1) });
+        });
+        return;
+      }
+      if (text === 'shared' && isConst(i + 1) && is(i + 2, ':')) {
+        marks.set(i + 1, () => {
+          const fullName = (path() ? `${path()}::` : '') + tokens[i + 1].text;
+          declare(i + 1, 'constant', { owner: path(), path: path(), fullName, type: typeAfter(i + 2) });
+        });
+        return;
+      }
+      if (text === 'stub' && isConst(i + 1)) push('stub');
+      // `on :test` в `config` закрывают через `end`, хотя `do` там нет.
+      if (text === 'on' && tokens[i + 1]?.type === 'symbol') push('on');
+      if (MODIFIERS.has(text) && (isName(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
+        return;
+      }
+      if (frame.decl && is(i + 1, ':')) {
+        declare(i, 'field', { owner: path(), path: path(), type: typeAfter(i + 1) });
+        return;
+      }
+      if (frame.kind === 'enum') {
+        declare(i, 'variant', { owner: path(), path: path(), type: { name: path(), path: '' } });
+        return;
+      }
+      if (text === 'let' && isName(i + 1) && assignment(i + 1)) return;
+      if (assignment(i)) {
+        marks.get(i)();
+        return;
+      }
+    }
+    if (is(i + 1, ':') && !tokens[i + 1].space) {
+      refer(i, 'named', { callee: parens.at(-1) });
+      // `f(name:)` это то же, что `f(name: name)`.
+      if (!is(i + 2, ',', ')') && !isLineEnd(i + 2)) return;
+    }
+    if (is(i - 1, '@') && !tokens[i].space) return refer(i, 'decorator');
+    if (tokens[i + 1]?.type === 'string' && !tokens[i + 1].space) return refer(i, 'macro');
+    const called = is(i + 1, '(') && !tokens[i + 1].space;
+    const target = called ? undefined : lookup(text);
+    if (target) refer(i, 'local', { target, write: COMPOUND.has(tokens[i + 1]?.text) });
+    else refer(i, 'bare');
+  }
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === 'newline') {
+      if (top().oneLine && parens.length === 0) frames.pop();
+      lineStart = token.end;
+      continue;
+    }
+    if (isLineEnd(i - 1)) {
+      lineIndent = token.start - lineStart;
+      // Файл не дописан и `end` не хватает: объявление с меньшим отступом закрывает всё лишнее.
+      const next = isName(i) && MODIFIERS.has(token.text) ? i + 1 : i;
+      if (is(next, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro')) {
+        while (frames.length > 1 && top().indent >= lineIndent) frames.pop();
+        parens.length = 0;
+      }
+    }
+    if (marks.has(i)) marks.get(i)();
+    else if (token.type === 'keyword') keyword(i);
+    else if (token.type === 'op') operator(i);
+    else if (token.type === 'const') constant(i);
+    else if (token.type === 'name') name(i);
+    else if (token.type === 'symbol') {
+      const kind = is(i - 1, '&') ? 'member' : 'symbol';
+      refer(i, kind, { name: token.text.slice(1), start: token.start + 1 });
+    }
+  }
+
+  for (const [decl, start] of assigned) decl.value = valueOf(start);
+  return { decls, refs };
+
+  /** По чему можно узнать тип значения: `User.new(...)`, `"текст"`, `[1, 2]`. */
+  function valueOf(i) {
+    if (is(i, 'try')) i++;
+    const literal = { string: 'String', number: 'Number' }[tokens[i]?.type];
+    if (literal && isLineEnd(i + 1)) return { literal };
+    if (is(i, '[')) {
+      const end = closing(i);
+      return end > 0 && isLineEnd(end + 1) ? { literal: 'Array' } : undefined;
+    }
+    for (;;) {
+      if (!isName(i) && !isConst(i) && !is(i, 'self')) return undefined;
+      let last = i;
+      if (is(i + 1, '(') && !tokens[i + 1].space) last = closing(i + 1);
+      if (last < 0) return undefined;
+      if (isLineEnd(last + 1)) return tokenRefs[i];
+      if (!is(last + 1, '.', '?.', '::')) return undefined;
+      i = last + 2;
+    }
+  }
+}
+
+module.exports = { analyze, TYPES };

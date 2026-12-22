@@ -45,6 +45,32 @@ exports.run = async () => {
   const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', document.uri);
   assert.deepEqual(symbols.map((s) => [s.name, s.children.map((c) => c.name)]), [['User', ['name', 'rename']]]);
 
+  // Объявление в одном файле, использования в другом.
+  const main = await open('main.dzg');
+  const show = (items) => items.map((l) => `${l.uri.path.split('/').at(-1)}:${l.range.start.line + 1}:${l.range.start.character + 1}`).sort();
+  const definitions = async (line, column) =>
+    show(await vscode.commands.executeCommand('vscode.executeDefinitionProvider', main.uri, new vscode.Position(line, column)));
+  const references = async (line, column) =>
+    show(await vscode.commands.executeCommand('vscode.executeReferenceProvider', main.uri, new vscode.Position(line, column)));
+  assert.deepEqual(await definitions(0, 8), ['user.dzg:1:7']);
+  assert.deepEqual(await definitions(1, 6), ['main.dzg:1:1']);
+  assert.deepEqual(await references(1, 11), ['main.dzg:1:17', 'main.dzg:2:11', 'user.dzg:2:3']);
+
+  // Из вкладки без имени видно и её саму, и проект, а она из проекта не видна.
+  const own = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, new vscode.Position(0, 6));
+  assert.deepEqual(show(own), [`${document.uri.path}:1:7`]);
+  assert.deepEqual(await definitions(0, 8), ['user.dzg:1:7']);
+
+  // Несохранённая правка и правка файла на диске тоже видны.
+  await vscode.commands.executeCommand('type', { text: '\n' });
+  assert.deepEqual(await definitions(2, 6), ['main.dzg:2:1']);
+  const userFile = vscode.Uri.joinPath(main.uri, '../user.dzg');
+  await vscode.workspace.fs.writeFile(userFile, Buffer.from('# пользователь\nclass User\n  name : String\nend\n'));
+  await wait(2000);
+  assert.deepEqual(await definitions(1, 8), ['user.dzg:2:7']);
+  const found = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'User');
+  assert.ok(found.some((s) => s.name === 'User' && s.location.uri.path.endsWith('user.dzg')));
+
   // Enter после строки, которая открывает блок, добавляет отступ, а `end` его убирает.
   const typed = await vscode.workspace.openTextDocument({ language: 'dzyga', content: '' });
   const editor = await vscode.window.showTextDocument(typed);

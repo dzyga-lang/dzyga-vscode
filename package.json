@@ -1,8 +1,8 @@
 {
   "name": "dzyga",
   "displayName": "Dzyga",
-  "description": "Язык Dzyga: подсветка, структура файла, сниппеты и запуск программ",
-  "version": "0.0.1",
+  "description": "Язык Dzyga: подсветка, переход к объявлению, поиск использований, сниппеты и запуск программ",
+  "version": "0.1.0",
   "publisher": "dzyga-lang",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/dzyga-lang/dzyga-vscode.git" },

@@ -13,6 +13,8 @@ fs.mkdirSync(path.join(files, '.vscode'), { recursive: true });
 fs.writeFileSync(path.join(files, '.vscode/settings.json'), JSON.stringify({ 'dzyga.path': dzyga }));
 fs.writeFileSync(path.join(files, 'warning.dzg'), 'n = 5\nfor n in 1..2\n  puts n\nend\nputs 1 / 0\n');
 fs.writeFileSync(path.join(files, 'broken.dzg'), 'puts "a"\nпуть = 2;\n');
+fs.writeFileSync(path.join(files, 'user.dzg'), 'class User\r\n  name : String\r\nend\r\n');
+fs.writeFileSync(path.join(files, 'main.dzg'), 'user = User.new(name: "Аня")\nputs user.name\n');
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
