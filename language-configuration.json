@@ -1,0 +1,19 @@
+{
+  "comments": { "lineComment": "#" },
+  "brackets": [["{", "}"], ["[", "]"], ["(", ")"]],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]", "notIn": ["string", "comment"] },
+    { "open": "(", "close": ")", "notIn": ["string", "comment"] },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }
+  ],
+  "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]],
+  "wordPattern": {
+    "pattern": "[A-Z][A-Za-z0-9_]*|[a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?|[\\p{L}\\p{N}_]+",
+    "flags": "u"
+  },
+  "indentationRules": {
+    "increaseIndentPattern": "^(?!.*\\bend\\s*(?:#.*)?$)(?:\\s*(?:(?:private|internal|main|single)\\s+)*(?:(?:def|class|struct|enum|module|mixin|macro)\\s+\\S|(?:actor|error|config|supervisor|extend|patch)\\s+[A-Z]|decorator\\s+[a-z_])|\\s*(?:if|elsif|while|for|case|rescue)\\s+[^\\s=:.]|\\s*(?:else|begin|finally|quote)\\s*(?:#.*)?$|\\s*in\\s+(?!.*\\bthen\\b)|\\s*on\\s+[:A-Z]|[^#\"]*=\\s*(?:(?:if|case)\\s|(?:begin|quote)\\s*(?:#.*)?$)|(?:[^#\"]*(?:\"[^\"]*\"[^#\"]*)*\\s)?do(?:\\s*\\|[^|]*\\|)?\\s*(?:#.*)?$|[^#\"]*(?:\"[^\"]*\"[^#\"]*)*[{(\\[](?:\\s*\\|[^|]*\\|)?\\s*(?:#.*)?$)",
+    "decreaseIndentPattern": "^\\s*(?:(?:end|elsif|else|rescue|finally)(?![A-Za-z0-9_?!=:]|\\s*=[^=])|[}\\])])"
+  }
+}

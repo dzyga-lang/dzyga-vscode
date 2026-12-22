@@ -1,0 +1,18 @@
+{
+  "def": { "prefix": "def", "body": ["def ${1:name}(${2:value : Int}) : ${3:Int}", "  $0", "end"], "description": "Функция с результатом" },
+  "def без результата": { "prefix": "defn", "body": ["def ${1:name}", "  $0", "end"], "description": "Функция без результата" },
+  "class": { "prefix": "class", "body": ["class ${1:Name}", "  ${2:field} : ${3:String}$0", "end"], "description": "Класс" },
+  "struct": { "prefix": "struct", "body": ["struct ${1:Name}", "  ${2:field} : ${3:Int}$0", "end"], "description": "Структура" },
+  "enum": { "prefix": "enum", "body": ["enum ${1:Name}", "  ${2:ok}$0", "end"], "description": "Перечисление" },
+  "module": { "prefix": "module", "body": ["module ${1:Name}", "  $0", "end"], "description": "Модуль" },
+  "error": { "prefix": "error", "body": ["error ${1:Name}", "  message : String = \"${2:текст}\"$0", "end"], "description": "Ошибка" },
+  "if": { "prefix": "if", "body": ["if ${1:condition}", "  $0", "end"], "description": "Условие" },
+  "if else": { "prefix": "ife", "body": ["if ${1:condition}", "  $2", "else", "  $0", "end"], "description": "Условие с else" },
+  "if then": { "prefix": "ift", "body": "if ${1:condition} then ${2:a} else ${3:b} end$0", "description": "Условие в одну строку" },
+  "while": { "prefix": "while", "body": ["while ${1:condition}", "  $0", "end"], "description": "Цикл с условием" },
+  "for": { "prefix": "for", "body": ["for ${1:n} in ${2:1..10}", "  $0", "end"], "description": "Цикл for" },
+  "case": { "prefix": "case", "body": ["case ${1:value}", "  in ${2:1} then ${3:a}", "  in _ then ${4:b}", "end$0"], "description": "Выбор ветки" },
+  "begin": { "prefix": "begin", "body": ["begin", "  $1", "rescue ${2:e} : ${3:Error}", "  $0", "end"], "description": "Обработка ошибки" },
+  "do": { "prefix": "do", "body": ["do |${1:item}|", "  $0", "end"], "description": "Блок" },
+  "лямбда": { "prefix": "->", "body": "->(${1:x} : ${2:Int}) { ${0:x} }", "description": "Лямбда" }
+}

@@ -1,0 +1,697 @@
+{
+  "name": "Dzyga",
+  "scopeName": "source.dzyga",
+  "fileTypes": [
+    "dzg"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#def"
+    },
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#ensures"
+    },
+    {
+      "include": "#modifier"
+    },
+    {
+      "include": "#contextual"
+    },
+    {
+      "include": "#member"
+    },
+    {
+      "include": "#symbol"
+    },
+    {
+      "include": "#decorator"
+    },
+    {
+      "include": "#quoted"
+    },
+    {
+      "include": "#named"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#test"
+    },
+    {
+      "include": "#builtin"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#call"
+    },
+    {
+      "include": "#variable"
+    },
+    {
+      "include": "#block-params"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#invalid"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.dzyga",
+      "begin": "#",
+      "end": "$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.dzyga"
+        }
+      }
+    },
+    "string": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.dzyga",
+          "begin": "(?:(?<![A-Za-z0-9_])(?!(?:def|class|struct|enum|module|mixin|macro|quote|include|if|elsif|else|case|in|then|while|for|do|end|begin|rescue|finally|raise|try|return|break|next|self|super|nil|true|false)\")([a-z_][A-Za-z0-9_]*))?(\"\"\")",
+          "end": "(\"\"\")",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.macro.dzyga"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.dzyga"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.dzyga"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#interpolation-multiline"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.dzyga",
+          "begin": "(?:(?<![A-Za-z0-9_])(?!(?:def|class|struct|enum|module|mixin|macro|quote|include|if|elsif|else|case|in|then|while|for|do|end|begin|rescue|finally|raise|try|return|break|next|self|super|nil|true|false)\")([a-z_][A-Za-z0-9_]*))?(\")",
+          "end": "(\")|$",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.macro.dzyga"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.dzyga"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.dzyga"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        }
+      ]
+    },
+    "escape": {
+      "patterns": [
+        {
+          "match": "\\\\[nt\"\\\\#]",
+          "name": "constant.character.escape.dzyga"
+        },
+        {
+          "match": "\\\\.?",
+          "name": "invalid.illegal.escape.dzyga"
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.embedded.line.dzyga",
+      "contentName": "source.dzyga",
+      "begin": "#\\{",
+      "end": "\\}|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.dzyga"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "interpolation-multiline": {
+      "name": "meta.embedded.line.dzyga",
+      "contentName": "source.dzyga",
+      "begin": "#\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.dzyga"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#braces-multiline"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}|$",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "braces-multiline": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braces-multiline"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*(?![\\p{L}\\p{N}_])",
+          "name": "constant.numeric.hex.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])[0-9]+(?:_[0-9]+)*(?:\\.[0-9]+(?:_[0-9]+)*(?:e[-+]?[0-9]+(?:_[0-9]+)*)?|e[-+]?[0-9]+(?:_[0-9]+)*)(?![\\p{L}\\p{N}_])",
+          "name": "constant.numeric.float.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])[0-9]+(?:_[0-9]+)*(?![\\p{L}\\p{N}_])",
+          "name": "constant.numeric.integer.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])[0-9][\\p{L}\\p{N}_]*",
+          "name": "invalid.illegal.numeric.dzyga"
+        }
+      ]
+    },
+    "def": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])(def)[ \\t]+(?:(self)[ \\t]*(\\.)[ \\t]*)?([A-Za-z_][A-Za-z0-9_]*(?:=(?=\\()|(?:\\?(?![.?])|!(?!=)))?|\\[\\]=?|<=>|==|<<|[-+*/%])",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.dzyga"
+            },
+            "2": {
+              "name": "variable.language.self.dzyga"
+            },
+            "3": {
+              "name": "punctuation.accessor.dzyga"
+            },
+            "4": {
+              "name": "entity.name.function.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(macro)[ \\t]+([a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?)",
+          "captures": {
+            "1": {
+              "name": "storage.type.macro.dzyga"
+            },
+            "2": {
+              "name": "entity.name.function.macro.dzyga"
+            }
+          }
+        }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])(class|struct|enum|module|mixin)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)(?:[ \\t]*(<)[ \\t]*([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*))?",
+          "captures": {
+            "1": {
+              "name": "storage.type.dzyga"
+            },
+            "2": {
+              "name": "entity.name.type.dzyga"
+            },
+            "3": {
+              "name": "keyword.operator.inheritance.dzyga"
+            },
+            "4": {
+              "name": "entity.other.inherited-class.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(extend)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)[ \\t]+(as)[ \\t]+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.dzyga"
+            },
+            "2": {
+              "name": "entity.name.type.dzyga"
+            },
+            "3": {
+              "name": "keyword.other.dzyga"
+            },
+            "4": {
+              "name": "entity.name.type.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(?:(main|single)[ \\t]+)?(actor|error|config|supervisor|extend|patch|use|shared)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.dzyga"
+            },
+            "2": {
+              "name": "storage.type.dzyga"
+            },
+            "3": {
+              "name": "entity.name.type.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(decorator)[ \\t]+([a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?)",
+          "captures": {
+            "1": {
+              "name": "storage.type.dzyga"
+            },
+            "2": {
+              "name": "entity.name.function.decorator.dzyga"
+            }
+          }
+        }
+      ]
+    },
+    "modifier": {
+      "match": "^[ \\t]*((?:(?:private|internal|writable|lazy|abstract|secret|key)[ \\t]+)+)(?=[a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?[ \\t]+:[ \\t]|(?:def|class|struct|enum|module|mixin|macro)[ \\t]|(?:main|single|actor|error|config|supervisor|decorator|shared)[ \\t]+[A-Za-z_])",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.dzyga"
+        }
+      }
+    },
+    "ensures": {
+      "begin": "^[ \\t]*(ensures)(?=[ \\t]+[^ \\t=:.,])",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.contract.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])old(?=\\()",
+          "name": "keyword.other.contract.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])result(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "variable.language.result.dzyga"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "contextual": {
+      "patterns": [
+        {
+          "match": "^[ \\t]*(requires|invariant)(?=[ \\t]+[^ \\t=:.,])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.contract.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])raises(?=[ \\t]+[A-Z])|(?<![A-Za-z0-9_])forall(?=[ \\t]+[A-Z])",
+          "name": "keyword.other.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])borrow(?=[ \\t]+(?:mut[ \\t]+)?[A-Z(])|(?<![A-Za-z0-9_])mut(?=[ \\t]+[A-Z(])|(?<=[(,:]|[(,:][ \\t])move(?=[ \\t]+[A-Za-z_])",
+          "name": "storage.modifier.dzyga"
+        },
+        {
+          "match": "^[ \\t]*(every|after)(?=[ \\t]+[^ \\t].*[ \\t]do(?:[ \\t]|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.actor.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(on)(?=[ \\t]+(?:[A-Z]|:[a-z]))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(idle_stop)(?=[ \\t]+[^ \\t=:.])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.actor.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(child|pool)(?=[ \\t]+[A-Z])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.supervisor.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(restart)(?=[ \\t]+:[a-z])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.supervisor.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(limit)(?=[ \\t]+[0-9]+,[ \\t]*within:)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.supervisor.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(around)(?=[ \\t]+(?:do(?:[ \\t]|$)|tag:))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dzyga"
+            }
+          }
+        }
+      ]
+    },
+    "member": {
+      "patterns": [
+        {
+          "match": "(\\?\\.|(?<!\\.)\\.(?!\\.))[ \\t]*([a-z_][A-Za-z0-9_]*(?:(?:\\?(?![.?])|!(?!=))|(?=\\()|(?=[ \\t]*\\{)|(?=[ \\t]+do(?:[ \\t]|$))))",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.dzyga"
+            },
+            "2": {
+              "name": "entity.name.function.member.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(\\?\\.|(?<!\\.)\\.(?!\\.))[ \\t]*([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.dzyga"
+            },
+            "2": {
+              "name": "variable.other.property.dzyga"
+            }
+          }
+        }
+      ]
+    },
+    "symbol": {
+      "name": "constant.other.symbol.dzyga",
+      "match": "(?<![A-Za-z0-9_?!\")\\]:]):(?:[A-Z][A-Za-z0-9_]*|[a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?)"
+    },
+    "decorator": {
+      "patterns": [
+        {
+          "match": "(@)([a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.decorator.dzyga"
+            },
+            "2": {
+              "name": "entity.name.function.decorator.dzyga"
+            }
+          }
+        },
+        {
+          "match": "@",
+          "name": "punctuation.definition.decorator.dzyga"
+        }
+      ]
+    },
+    "quoted": {
+      "patterns": [
+        {
+          "match": "(\\$)([a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?|[A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.quote.dzyga"
+            },
+            "2": {
+              "name": "variable.other.quote.dzyga"
+            }
+          }
+        },
+        {
+          "match": "\\$",
+          "name": "keyword.operator.quote.dzyga"
+        }
+      ]
+    },
+    "named": {
+      "match": "(?<![A-Za-z0-9_])(?!(?:def|class|struct|enum|module|mixin|macro|quote|include|if|elsif|else|case|in|then|while|for|do|end|begin|rescue|finally|raise|try|return|break|next|self|super|nil|true|false):)([a-z_][A-Za-z0-9_]*[?!]?)(:)(?!:)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.named.dzyga"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.dzyga"
+        }
+      }
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])(?:if|elsif|else|case|in|then|while|for|do|end|begin|rescue|finally|raise|try|return|break|next)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "keyword.control.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])def(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "storage.type.function.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(?:class|struct|enum|module|mixin|macro)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "storage.type.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(?:include|quote)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "keyword.other.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(?:self|super)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "variable.language.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])(?:nil|true|false)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))",
+          "name": "constant.language.dzyga"
+        }
+      ]
+    },
+    "test": {
+      "patterns": [
+        {
+          "match": "^[ \\t]*(test|assert|describe|context|it)(?=[ \\t]+[\"A-Za-z_!])(?![ \\t]+(?:if|rescue|do)[ \\t])",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])stub(?=[ \\t]+[A-Z])",
+          "name": "support.function.test.dzyga"
+        }
+      ]
+    },
+    "builtin": {
+      "match": "(?<![A-Za-z0-9_])(?:puts|panic|loop|gets|exit|dbg)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))(?![ \\t]*(?:[-+*/%]|\\?\\?)?=(?!=)|[ \\t]+:[ \\t])",
+      "name": "support.function.builtin.dzyga"
+    },
+    "constant": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]+(?![A-Za-z0-9_])",
+          "name": "constant.other.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])[A-Z][A-Za-z0-9_]*",
+          "name": "entity.name.type.dzyga"
+        }
+      ]
+    },
+    "call": {
+      "match": "(?<![A-Za-z0-9_])(?:[a-z_][A-Za-z0-9_]*)(?:\\?(?![.?])|!(?!=))?(?=\\()",
+      "name": "entity.name.function.call.dzyga"
+    },
+    "variable": {
+      "match": "(?<![A-Za-z0-9_])[a-z_][A-Za-z0-9_]*(?:\\?(?![.?])|!(?!=))?",
+      "name": "variable.other.dzyga"
+    },
+    "block-params": {
+      "begin": "(?<!\\|)\\|(?!\\|)",
+      "end": "\\||$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.dzyga"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_])[a-z_][A-Za-z0-9_]*",
+          "name": "variable.parameter.block.dzyga"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.dzyga"
+        },
+        {
+          "include": "#constant"
+        },
+        {
+          "match": ":",
+          "name": "punctuation.separator.type.dzyga"
+        },
+        {
+          "include": "#invalid"
+        }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        {
+          "match": "\\|\\|=|\\*\\*",
+          "name": "invalid.illegal.operator.dzyga"
+        },
+        {
+          "match": "\\?\\?=|\\+=|-=|\\*=|/=|%=",
+          "name": "keyword.operator.assignment.compound.dzyga"
+        },
+        {
+          "match": "<=>|==|!=|<=|>=",
+          "name": "keyword.operator.comparison.dzyga"
+        },
+        {
+          "match": "->|=>",
+          "name": "keyword.operator.arrow.dzyga"
+        },
+        {
+          "match": "\\.\\.\\.|\\.\\.",
+          "name": "keyword.operator.range.dzyga"
+        },
+        {
+          "match": "&&|\\|\\||!",
+          "name": "keyword.operator.logical.dzyga"
+        },
+        {
+          "match": "\\?\\?|\\?\\.|\\?",
+          "name": "keyword.operator.nil.dzyga"
+        },
+        {
+          "match": "\\+%|-%|\\*%|<<|[-+*/%&]",
+          "name": "keyword.operator.dzyga"
+        },
+        {
+          "match": "<|>",
+          "name": "keyword.operator.comparison.dzyga"
+        },
+        {
+          "match": "=",
+          "name": "keyword.operator.assignment.dzyga"
+        },
+        {
+          "match": "::|\\.",
+          "name": "punctuation.accessor.dzyga"
+        },
+        {
+          "match": ":",
+          "name": "punctuation.separator.type.dzyga"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.dzyga"
+        }
+      ]
+    },
+    "invalid": {
+      "patterns": [
+        {
+          "match": "[;'`~^\\\\]",
+          "name": "invalid.illegal.character.dzyga"
+        },
+        {
+          "match": "[\\p{L}&&[^A-Za-z]][\\p{L}\\p{N}_]*",
+          "name": "invalid.illegal.name.dzyga"
+        }
+      ]
+    }
+  }
+}

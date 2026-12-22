@@ -1,0 +1,171 @@
+{
+  "name": "dzyga",
+  "displayName": "Dzyga",
+  "description": "Язык Dzyga: подсветка, структура файла, сниппеты и запуск программ",
+  "version": "0.0.1",
+  "publisher": "dzyga-lang",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/dzyga-lang/dzyga-vscode.git" },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onTaskType:dzyga"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Без доверия к папке работает всё, кроме запуска программ.",
+      "restrictedConfigurations": [
+        "dzyga.path"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Запуск программ работает только для файлов на диске."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "dzyga",
+        "aliases": [
+          "Dzyga",
+          "dzyga"
+        ],
+        "extensions": [
+          ".dzg"
+        ],
+        "filenames": [
+          "Spinfile"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dzyga",
+        "scopeName": "source.dzyga",
+        "path": "./syntaxes/dzyga.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.dzyga.codeblock",
+        "path": "./syntaxes/markdown-dzyga.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.dzyga": "dzyga"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "dzyga",
+        "path": "./snippets/dzyga.json"
+      }
+    ],
+    "configuration": {
+      "title": "Dzyga",
+      "properties": {
+        "dzyga.path": {
+          "type": "string",
+          "default": "dzyga",
+          "scope": "machine-overridable",
+          "markdownDescription": "Команда `dzyga` или полный путь к ней. Можно писать `${workspaceFolder}` и `~`."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[dzyga]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    },
+    "commands": [
+      {
+        "command": "dzyga.run",
+        "title": "Запустить файл",
+        "category": "Dzyga",
+        "icon": "$(play)",
+        "enablement": "editorLangId == dzyga"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "dzyga.run",
+          "when": "resourceLangId == dzyga && resourceExtname == .dzg",
+          "group": "navigation"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "dzyga",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Файл .dzg, который запускаем"
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "dzyga",
+        "label": "Ошибки Dzyga",
+        "owner": "dzyga",
+        "source": "dzyga",
+        "severity": "error",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): (?!предупреждение: )(.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "dzyga-warnings",
+        "label": "Предупреждения Dzyga",
+        "owner": "dzyga",
+        "source": "dzyga",
+        "severity": "warning",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): предупреждение: (.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:vscode": "node test/vscode/run.js",
+    "package": "vsce package --skip-license --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}
