@@ -64,11 +64,13 @@ test('keywords only in their place', () => {
 test('numbers', () => {
   check('1_000', ['1_000', 'constant.numeric.integer']);
   check('0xFF', ['0xFF', 'constant.numeric.hex']);
+  check('0b1010_0001', ['0b1010_0001', 'constant.numeric.binary']);
+  check('0o17', ['0o17', 'constant.numeric.octal']);
   check('1.5e-3', ['1.5e-3', 'constant.numeric.float']);
   check('1e5', ['1e5', 'constant.numeric.float']);
   check('1..5', ['1', 'constant.numeric.integer'], ['..', 'keyword.operator.range'], ['5', 'constant.numeric.integer']);
   check('1.minutes', ['1', 'constant.numeric.integer'], ['minutes', 'variable.other.property']);
-  for (const bad of ['1__0', '1_', '0x_F', '12abc', '0x']) assert.deepEqual(invalid(bad), [bad]);
+  for (const bad of ['1__0', '1_', '0x_F', '12abc', '0x', '0b12', '0b', '0o8', '0B1']) assert.deepEqual(invalid(bad), [bad]);
 });
 
 test('symbols', () => {
@@ -102,6 +104,12 @@ test('operators', () => {
   assert.deepEqual(invalid('a ** 1'), ['**']);
   assert.deepEqual(invalid('a = 1;'), [';']);
   check('a ??= 1', ['??=', 'keyword.operator.assignment']);
+  check('mode |= READ | ~WRITE', ['|=', 'keyword.operator.assignment'], ['READ', 'constant.other'], ['|', 'keyword.operator'], ['~', 'keyword.operator']);
+  check('a ^ b >> 1', ['^', 'keyword.operator'], ['b', 'variable.other'], ['>>', 'keyword.operator'], ['1', 'constant.numeric']);
+  check('in 1 | 2 then "few"', ['|', 'keyword.operator'], ['2', 'constant.numeric'], ['then', 'keyword.control']);
+  check('items.each do |a, b| a | b', ['|', 'punctuation.definition.parameters'], ['a', 'variable.parameter'],
+    ['|', 'punctuation.definition.parameters'], ['a', 'variable.other'], ['|', 'keyword.operator']);
+  check('items.map {|n| n }', ['|', 'punctuation.definition.parameters'], ['n', 'variable.parameter']);
   check('a +% b', ['+%', 'keyword.operator']);
   check('->(x : Int) { x }', ['->', 'keyword.operator.arrow']);
   check('  @retry(times: 3)', ['retry', 'entity.name.function.decorator'], ['times', 'variable.parameter']);
@@ -128,7 +136,7 @@ test('all keywords and operators of the lexer are known', { skip }, () => {
     const [token] = tokenize(grammar, word);
     assert.match(token.scopes.at(-1), /^(keyword|storage|variable\.language|constant\.language)/, word);
   }
-  // Brackets are coloured by VS Code itself, `|` is checked in block parameters.
+  // Brackets are coloured by VS Code itself.
   for (const op of operators.filter((o) => !/^[(){}[\]]$/.test(o))) {
     const token = tokenize(grammar, `a ${op} b`).find((t) => t.text.trim() === op);
     assert.match(token?.scopes.at(-1) ?? '', /^(keyword|punctuation)/, op);

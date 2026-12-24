@@ -8,7 +8,7 @@ const KEYWORDS = new Set(
 const NAME = /[A-Za-z_][A-Za-z0-9_]*/y;
 const SUFFIX = /\?(?![.?])|!(?!=)/y;
 const NUMBER = /[0-9][A-Za-z0-9_]*(?:\.[0-9][A-Za-z0-9_]*)?/y;
-const OPERATOR = /\?\?=|<=>|\.\.\.|\?\?|\?\.|::|\.\.|==|!=|<=|>=|<<|&&|\|\||=>|->|[-+*/%]=|[-+*]%|[^\s]/uy;
+const OPERATOR = /\?\?=|<=>|<<=|>>=|\.\.\.|\?\?|\?\.|::|\.\.|==|!=|<=|>=|<<|>>|&&|\|\||=>|->|[-+*/%&|^]=|[-+*]%|[^\s]/uy;
 
 /**
  * Token: `{ type, text, start, end, space }`, `space`: whether there was a space before it.

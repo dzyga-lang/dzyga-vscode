@@ -230,6 +230,14 @@
           "name": "constant.numeric.hex.dzyga"
         },
         {
+          "match": "(?<![A-Za-z0-9_])0b[01]+(?:_[01]+)*(?![\\p{L}\\p{N}_])",
+          "name": "constant.numeric.binary.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])0o[0-7]+(?:_[0-7]+)*(?![\\p{L}\\p{N}_])",
+          "name": "constant.numeric.octal.dzyga"
+        },
+        {
           "match": "(?<![A-Za-z0-9_])[0-9]+(?:_[0-9]+)*(?:\\.[0-9]+(?:_[0-9]+)*(?:e[-+]?[0-9]+(?:_[0-9]+)*)?|e[-+]?[0-9]+(?:_[0-9]+)*)(?![\\p{L}\\p{N}_])",
           "name": "constant.numeric.float.dzyga"
         },
@@ -568,7 +576,7 @@
       ]
     },
     "builtin": {
-      "match": "(?<![A-Za-z0-9_])(?:puts|panic|loop|gets|exit|dbg)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))(?![ \\t]*(?:[-+*/%]|\\?\\?)?=(?!=)|[ \\t]+:[ \\t])",
+      "match": "(?<![A-Za-z0-9_])(?:puts|panic|loop|gets|exit|dbg)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))(?![ \\t]*(?:[-+*/%&|^]|<<|>>|\\?\\?)?=(?!=)|[ \\t]+:[ \\t])",
       "name": "support.function.builtin.dzyga"
     },
     "constant": {
@@ -592,10 +600,10 @@
       "name": "variable.other.dzyga"
     },
     "block-params": {
-      "begin": "(?<!\\|)\\|(?!\\|)",
+      "begin": "(?<=\\{|\\bdo)[ \\t]*(\\|)(?!\\|)",
       "end": "\\||$",
       "beginCaptures": {
-        "0": {
+        "1": {
           "name": "punctuation.definition.parameters.dzyga"
         }
       },
@@ -632,7 +640,7 @@
           "name": "invalid.illegal.operator.dzyga"
         },
         {
-          "match": "\\?\\?=|\\+=|-=|\\*=|/=|%=",
+          "match": "\\?\\?=|<<=|>>=|[-+*/%&|^]=",
           "name": "keyword.operator.assignment.compound.dzyga"
         },
         {
@@ -656,7 +664,7 @@
           "name": "keyword.operator.nil.dzyga"
         },
         {
-          "match": "\\+%|-%|\\*%|<<|[-+*/%&]",
+          "match": "\\+%|-%|\\*%|<<|>>|[-+*/%&|^~]",
           "name": "keyword.operator.dzyga"
         },
         {
@@ -684,7 +692,7 @@
     "invalid": {
       "patterns": [
         {
-          "match": "[;'`~^\\\\]",
+          "match": "[;'`\\\\]",
           "name": "invalid.illegal.character.dzyga"
         },
         {

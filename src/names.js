@@ -9,7 +9,7 @@ const TYPE_WORDS = new Set(['actor', 'error', 'config', 'supervisor']);
 const MODIFIERS = new Set(
   ['private', 'internal', 'writable', 'lazy', 'abstract', 'secret', 'key', 'main', 'single'],
 );
-const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=']);
+const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=', '<<=', '>>=', '&=', '|=', '^=']);
 const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[']);
 
 /**
@@ -142,7 +142,7 @@ function pass(tokens, fields) {
       if (is(i, '(', '[', '{', '#{')) depth++;
       if (is(i, ')', ']', '}', '}#')) depth--;
       let before = i - 1;
-      while (before > open && (is(before, '&') || tokens[before].type === 'newline')) before--;
+      while (before > open && (is(before, '&', '*') || tokens[before].type === 'newline')) before--;
       if (depth === 1 && isName(i) && (before === open || is(before, ','))) {
         marks.set(i, () => {
           const decl = declareLocal(i, kind, frame.params, { type: typeAfter(i + 1) });
@@ -205,16 +205,22 @@ function pass(tokens, fields) {
 
   /** A name at the start of a statement that creates or changes a variable. */
   function assignment(i) {
-    // `count, sum = stats(...)`
-    let last = i;
-    while (is(last + 1, ',') && isName(last + 2)) last += 2;
-    if (last > i && !is(last + 1, '=')) return false;
+    // `count, sum = stats(...)`, `first, *rest = items`
+    const targets = [i];
+    while (is(targets.at(-1) + 1, ',')) {
+      const next = targets.at(-1) + (is(targets.at(-1) + 2, '*') ? 3 : 2);
+      if (!isName(next)) break;
+      targets.push(next);
+    }
+    const last = targets.at(-1);
+    const single = last === i && !is(i - 1, '*');
+    if (!single && !is(last + 1, '=')) return false;
     const typed = is(i + 1, ':') && tokens[i + 1].space;
     let equals = last + 1;
     if (typed) while (!isLineEnd(equals) && !is(equals, '=')) equals++;
     if (!typed && !is(equals, '=')) return false;
 
-    for (let j = i; j <= last; j += 2) {
+    for (const j of targets) {
       marks.set(j, () => {
         const { text } = tokens[j];
         const known = !typed && lookup(text);
@@ -222,7 +228,7 @@ function pass(tokens, fields) {
         else if (!typed && fields.has(`${path()}.${text}`)) refer(j, 'bare', { write: true });
         else {
           const decl = declareLocal(j, 'variable', top().vars, { type: typeAfter(j + 1) });
-          if (!decl.type && last === i && is(equals, '=')) assigned.push([decl, equals + 1]);
+          if (!decl.type && single && is(equals, '=')) assigned.push([decl, equals + 1]);
         }
       });
     }
@@ -306,6 +312,9 @@ function pass(tokens, fields) {
         if (is(i + 1, '(')) markParams(i + 1, 'param', frame);
         tokens[after].lambda = true;
       }
+    } else if (text === '*') {
+      // `*init, last = items`
+      if (startsStatement(i) && isName(i + 1)) assignment(i + 1);
     } else if (text === '{') {
       markBlockParams(i + 1, tokens[i].lambda ? top() : push('block', { close: '}' }));
     } else if (text === '#{') {
@@ -363,12 +372,17 @@ function pass(tokens, fields) {
       if (MODIFIERS.has(text) && (isName(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
         return;
       }
+      // `private` on its own line closes everything below it.
+      if (text === 'private' && frame.decl && isLineEnd(i + 1)) return;
       if (frame.decl && is(i + 1, ':')) {
         declare(i, 'field', { owner: path(), path: path(), type: typeAfter(i + 1) });
         return;
       }
       if (frame.kind === 'enum') {
-        declare(i, 'variant', { owner: path(), path: path(), type: { name: path(), path: '' } });
+        const type = { name: path(), path: '' };
+        const decl = declare(i, 'variant', { owner: path(), path: path(), type, params: [] });
+        // The data is visible only as names of arguments: `Payment.paid(sum: 5)`.
+        if (is(i + 1, '(')) markParams(i + 1, 'param', { params: new Map() }, decl);
         return;
       }
       if (text === 'let' && isName(i + 1) && assignment(i + 1)) return;

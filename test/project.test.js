@@ -68,6 +68,25 @@ test('several variables at once', () => {
   assert.equal(open('count, sum = stats(1)\nputs ‹sum').definition, '1:8');
 });
 
+test('variables with a star', () => {
+  assert.equal(open('first, *rest = [1, 2]\nputs ‹rest').references, '1:9 2:6');
+  assert.equal(open('*init, last = [1, 2]\nputs ‹init, last').references, '1:2 2:6');
+  assert.equal(open('*init, last = [1, 2]\nputs init, ‹last').references, '1:8 2:12');
+  assert.equal(open('def f(a : Int, *parts : Int)\n  puts ‹parts\nend').definition, '1:17');
+});
+
+test('data of a variant', () => {
+  const source = 'enum Payment\n  paid(sum : Int)\n  failed(sum : Int)\nend\n';
+  assert.equal(open(`${source}Payment.paid(‹sum: 5)`).definition, '2:8');
+  assert.equal(open(`${source}puts ‹sum`).definition, '');
+});
+
+test('compound assignment changes the same variable', () => {
+  for (const op of ['<<=', '>>=', '&=', '|=', '^=']) {
+    assert.equal(open(`a = 1\na ${op} 2\nputs ‹a`).references, '1:1 2:1 3:6', op);
+  }
+});
+
 test('class in another file', () => {
   const files = {
     'user.dzg': 'class User\n  name : String\nend',
@@ -155,12 +174,18 @@ test('unfinished text', () => {
 });
 
 test('examples: every own name has a definition', { skip }, () => {
-  const builtin = new Set(['raises', 'puts', 'panic', 'loop', 'around', 'end', 'new']);
+  const builtin = new Set([
+    'raises', 'puts', 'panic', 'loop', 'around', 'end', 'new', 'gets', 'exit',
+    'test', 'describe', 'context', 'it', 'before', 'assert',
+  ]);
+  // `level : Symbol` takes any symbol, it is not a variant and is not declared anywhere.
+  const symbols = { 'ruby_syntax.dzg': ['info', 'warn'] };
   for (const file of fs.readdirSync(examples).filter((f) => f.endsWith('.dzg'))) {
     const project = new Project();
     project.set(file, fs.readFileSync(path.join(examples, file), 'utf8'));
     const lost = project.files.get(file).refs
       .filter((ref) => ['bare', 'named', 'symbol', 'decorator'].includes(ref.kind) && !builtin.has(ref.name))
+      .filter((ref) => !(ref.kind === 'symbol' && symbols[file]?.includes(ref.name)))
       .filter((ref) => project.resolve(ref).length === 0)
       .map((ref) => ref.name);
     assert.deepEqual(lost, [], file);
