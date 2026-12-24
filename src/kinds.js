@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 
-// Какой значок показать рядом с объявлением.
+// Which icon to show next to a declaration.
 const Kind = vscode.SymbolKind;
 const KINDS = {
   class: Kind.Class,

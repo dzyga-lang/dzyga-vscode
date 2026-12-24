@@ -19,7 +19,7 @@ async function loadGrammar() {
   return registry.loadGrammar('source.dzyga');
 }
 
-/** Токены программы: `{ text, line, scopes }`. */
+/** Tokens of a program: `{ text, line, scopes }`. */
 function tokenize(grammar, source) {
   let stack = INITIAL;
   return source.split(/\r?\n/).flatMap((text, line) => {

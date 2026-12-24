@@ -4,9 +4,10 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { findSymbols } = require('../src/symbols');
 const config = require('../language-configuration.json');
+const { contributes } = require('../package.json');
 
 const examples = path.join(__dirname, '../../dzyga/examples');
-const skip = fs.existsSync(examples) ? false : 'рядом нет репозитория dzyga';
+const skip = fs.existsSync(examples) ? false : 'there is no dzyga repository nearby';
 const increase = new RegExp(config.indentationRules.increaseIndentPattern);
 const decrease = new RegExp(config.indentationRules.decreaseIndentPattern);
 
@@ -14,14 +15,14 @@ test('lines that open a block', () => {
   for (const line of [
     'def add(a : Int) : Int', 'private def x', 'class Dog < Animal', 'error NoConnection', 'decorator logged',
     'single actor Metrics', 'if a', '  else', 'rescue e : Error', 'numbers.each do |n|', 'limit = ->(x : Int) do',
-    'text = case status', 'in x if x < 10', 'x = if a', 'positive = ->(x : Int) {', 'items = [', 'in _ # остальное',
+    'text = case status', 'in x if x < 10', 'x = if a', 'positive = ->(x : Int) {', 'items = [', 'in _ # the rest',
   ]) assert.match(line, increase);
 });
 
 test('lines that do not open a block', () => {
   for (const line of [
-    'return 1 if n <= 1', 'x = f(1) rescue 0', 'size = if a then 1 else 2 end', 'in :ok then "да"', '  error',
-    'abstract def area : Int', 'puts "do"', 'numbers.each { |n| puts n }', 'end', '# def x', 'puts "[#{user.email}]"', 'puts "что do #{x}"', 'a = b', 'config = 1',
+    'return 1 if n <= 1', 'x = f(1) rescue 0', 'size = if a then 1 else 2 end', 'in :ok then "yes"', '  error',
+    'abstract def area : Int', 'puts "do"', 'numbers.each { |n| puts n }', 'end', '# def x', 'puts "[#{user.email}]"', 'puts "what do #{x}"', 'a = b', 'config = 1',
   ]) assert.doesNotMatch(line, increase);
 });
 
@@ -36,12 +37,19 @@ test('indents of examples match the rules', { skip }, () => {
     fs.readFileSync(path.join(examples, name), 'utf8').split('\n').forEach((line, i) => {
       if (!line.trim()) return;
       const real = line.length - line.trimStart().length;
-      // После длинной ветки следующий `in` сдвигают руками: правила VS Code этого не умеют.
+      // After a long branch the next `in` is moved by hand: the VS Code rules cannot do it.
       const expected = decrease.test(line) || (/^\s*in\b/.test(line) && real < indent) ? indent - 2 : indent;
       assert.equal(real, expected, `${name}:${i + 1}: ${line}`);
       indent = real + (increase.test(line) ? 2 : 0);
     });
   }
+});
+
+test('problem matchers tell warnings from errors', () => {
+  const matching = (line) =>
+    contributes.problemMatchers.filter((m) => new RegExp(m.pattern.regexp).test(line)).map((m) => m.name);
+  assert.deepEqual(matching('lib/a.dzg:3:5: warning: `n` already exists'), ['dzyga-warnings']);
+  assert.deepEqual(matching('lib/a.dzg:3:5: panic: division by zero'), ['dzyga']);
 });
 
 const outline = (items) =>

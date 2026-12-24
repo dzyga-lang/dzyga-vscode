@@ -1,5 +1,5 @@
-// Ищет объявления по тексту: до LSP этого хватает для Outline и перехода к символу.
-// Модуль vscode здесь не нужен, поэтому функцию проверяют обычные тесты Node.
+// Finds declarations by text: until there is an LSP, this is enough for Outline and go to symbol.
+// The vscode module is not needed here, so ordinary Node tests check this function.
 
 const MODIFIERS = '(?:(?:private|internal|abstract|writable|lazy|secret|key|main|single)\\s+)*';
 const TYPE = new RegExp(
@@ -12,7 +12,7 @@ const FIELD = new RegExp(`^${MODIFIERS}([a-z_]\\w*)\\s+:\\s+(.+?)(?:\\s+=\\s.*)?
 const CONSTANT = /^([A-Z][A-Z0-9_]*)\s+=(?!=)/;
 const VARIANT = /^([a-z_]\w*)(?:\(.*\))?$/;
 
-/** Возвращает дерево `{ name, kind, detail, line, column, endLine, children }`, строки с нуля. */
+/** Returns a tree of `{ name, kind, detail, line, column, endLine, children }`, lines from zero. */
 function findSymbols(text) {
   const root = { kind: 'file', indent: -1, children: [] };
   const open = [root];
@@ -29,7 +29,7 @@ function findSymbols(text) {
     if (!body) return;
     const indent = line.length - line.trimStart().length;
 
-    // Объявление закончилось, если отступ вернулся к его началу.
+    // The declaration is over when the indent is back at its start.
     while (open.length > 1 && indent <= open.at(-1).indent) {
       const symbol = open.pop();
       if (indent === symbol.indent && /^(rescue|finally)\b/.test(body)) {
@@ -72,7 +72,7 @@ function declaration(body, parent) {
   }
   match = CONSTANT.exec(body);
   if (match) return { name: match[1], kind: 'constant', detail: '' };
-  // Внутри функций `x : Int = 1` это локальная переменная, её не показываем.
+  // Inside functions `x : Int = 1` is a local variable, we do not show it.
   if (['file', 'module', 'def', 'method', 'function', 'macro', 'decorator'].includes(parent.kind)) return null;
   if (parent.kind === 'enum') {
     match = VARIANT.exec(body);
@@ -82,7 +82,7 @@ function declaration(body, parent) {
   return match && { name: match[1], kind: 'field', detail: match[2] };
 }
 
-/** Убирает комментарий, но не `#` внутри строки. */
+/** Removes the comment, but not a `#` inside a string. */
 function withoutComment(line, inString) {
   let quote = inString ? '"""' : '';
   for (let i = 0; i < line.length; i++) {

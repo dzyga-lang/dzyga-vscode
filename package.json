@@ -1,7 +1,7 @@
 {
   "name": "dzyga",
   "displayName": "Dzyga",
-  "description": "Язык Dzyga: подсветка, переход к объявлению, поиск использований, сниппеты и запуск программ",
+  "description": "Dzyga language: highlighting, go to definition, find references, snippets and running programs",
   "version": "0.1.0",
   "publisher": "dzyga-lang",
   "private": true,
@@ -20,14 +20,14 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Без доверия к папке работает всё, кроме запуска программ.",
+      "description": "In an untrusted folder everything works except running programs.",
       "restrictedConfigurations": [
         "dzyga.path"
       ]
     },
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "Запуск программ работает только для файлов на диске."
+      "description": "Running programs works only for files on disk."
     }
   },
   "contributes": {
@@ -77,7 +77,7 @@
           "type": "string",
           "default": "dzyga",
           "scope": "machine-overridable",
-          "markdownDescription": "Команда `dzyga` или полный путь к ней. Можно писать `${workspaceFolder}` и `~`."
+          "markdownDescription": "The `dzyga` command or the full path to it. `${workspaceFolder}` and `~` are allowed."
         }
       }
     },
@@ -90,7 +90,7 @@
     "commands": [
       {
         "command": "dzyga.run",
-        "title": "Запустить файл",
+        "title": "Run File",
         "category": "Dzyga",
         "icon": "$(play)",
         "enablement": "editorLangId == dzyga"
@@ -114,7 +114,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "description": "Файл .dzg, который запускаем"
+            "description": "The .dzg file to run"
           }
         }
       }
@@ -122,7 +122,7 @@
     "problemMatchers": [
       {
         "name": "dzyga",
-        "label": "Ошибки Dzyga",
+        "label": "Dzyga errors",
         "owner": "dzyga",
         "source": "dzyga",
         "severity": "error",
@@ -131,7 +131,7 @@
           "${workspaceFolder}"
         ],
         "pattern": {
-          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): (?!предупреждение: )(.+)$",
+          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): (?!warning: )(.+)$",
           "file": 1,
           "line": 2,
           "column": 3,
@@ -140,7 +140,7 @@
       },
       {
         "name": "dzyga-warnings",
-        "label": "Предупреждения Dzyga",
+        "label": "Dzyga warnings",
         "owner": "dzyga",
         "source": "dzyga",
         "severity": "warning",
@@ -149,7 +149,7 @@
           "${workspaceFolder}"
         ],
         "pattern": {
-          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): предупреждение: (.+)$",
+          "regexp": "^(.+\\.dzg):(\\d+):(\\d+): warning: (.+)$",
           "file": 1,
           "line": 2,
           "column": 3,

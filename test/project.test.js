@@ -5,9 +5,9 @@ const { test } = require('node:test');
 const { Project } = require('../src/project');
 
 const examples = path.join(__dirname, '../../dzyga/examples');
-const skip = fs.existsSync(examples) ? false : 'рядом нет репозитория dzyga';
+const skip = fs.existsSync(examples) ? false : 'there is no dzyga repository nearby';
 
-/** Программы, где `‹` стоит перед именем под курсором. */
+/** Programs where `‹` stands before the name under the cursor. */
 function open(sources) {
   const project = new Project();
   const texts = {};
@@ -71,7 +71,7 @@ test('several variables at once', () => {
 test('class in another file', () => {
   const files = {
     'user.dzg': 'class User\n  name : String\nend',
-    'a.dzg': 'user = ‹User.new(name: "Аня")\ndef f(u : User) : User?\n  u\nend',
+    'a.dzg': 'user = ‹User.new(name: "Anya")\ndef f(u : User) : User?\n  u\nend',
   };
   assert.equal(open(files).definition, 'user.dzg:1:7');
   assert.equal(open(files).references, '1:8 2:11 2:19 user.dzg:1:7');
@@ -128,7 +128,7 @@ test('type of the receiver', () => {
   assert.equal(open(`${source}def f(a : A)\n  a.‹size\nend`).definition, '2:3');
   assert.equal(open(`${source}puts A.new(size: 1).‹size`).definition, '2:3');
   assert.equal(open(`${source}puts x.‹size`).definition, '2:3 5:3');
-  assert.equal(open(`${source}name = "текст"\nputs name.‹size`).definition, '');
+  assert.equal(open(`${source}name = "text"\nputs name.‹size`).definition, '');
 });
 
 test('methods of parents and mixins', () => {
@@ -137,7 +137,7 @@ test('methods of parents and mixins', () => {
 });
 
 test('named arguments, symbols, decorators and `!`', () => {
-  assert.equal(open('def greet(name : String)\n  puts name\nend\ngreet(‹name: "Аня")').references, '1:11 2:8 4:7');
+  assert.equal(open('def greet(name : String)\n  puts name\nend\ngreet(‹name: "Anya")').references, '1:11 2:8 4:7');
   assert.equal(open('enum Status\n  ok\nend\nputs f(:‹ok)\nStatus.ok').references, '2:3 4:9 5:8');
   assert.equal(open('decorator retry(times : Int)\nend\nclass A\n  @‹retry(times: 3)\n  def f\n  end\nend').definition, '1:11');
   assert.equal(open('class A\n  def self.create : A\n  end\nend\nA.‹create!').definition, '2:12');

@@ -1,5 +1,5 @@
-// Связывает имена из всех файлов: где имя объявлено и где его используют.
-// Типов компилятор пока не проверяет, поэтому тип слева от точки угадываем по объявлению.
+// Links names from all files: where a name is declared and where it is used.
+// The compiler does not check types yet, so we guess the type left of the dot from the declaration.
 
 const { analyze, TYPES } = require('./names');
 
@@ -7,7 +7,7 @@ const CREATORS = new Set(['new', 'spawn']);
 
 class Project {
   files = new Map();
-  /** Объявления по имени. Собираем заново, если файлы изменились. */
+  /** Declarations by name. Collected again if the files have changed. */
   byName = null;
 
   set(file, text) {
@@ -21,14 +21,14 @@ class Project {
     if (this.files.delete(file)) this.byName = null;
   }
 
-  /** Объявления для имени под курсором. */
+  /** Declarations for the name under the cursor. */
   definitions(file, offset) {
     const { decl, refs } = this.at(file, offset);
     if (decl) return [decl];
     return unique(refs.flatMap((ref) => preferred(ref, this.resolve(ref))));
   }
 
-  /** Все места, где используют то же имя. */
+  /** All places where the same name is used. */
   references(file, offset, withDeclaration) {
     const { decl, refs } = this.at(file, offset);
     const targets = new Set((decl ? [decl] : refs.flatMap((ref) => this.resolve(ref))).flatMap((d) => this.together(d)));
@@ -43,7 +43,7 @@ class Project {
     return unique(found);
   }
 
-  /** Классы, функции и другие объявления, кроме переменных. */
+  /** Classes, functions and other declarations, except variables. */
   symbols(query) {
     const part = query.toLowerCase();
     return [...this.files.values()]
@@ -70,7 +70,7 @@ class Project {
     return this.byName.get(name) ?? [];
   }
 
-  /** Поле и его геттер с сеттером, а также части одного модуля: для поиска это одно имя. */
+  /** A field with its getter and setter, and parts of one module: for the search it is one name. */
   together(decl) {
     if (decl.kind === 'module') return this.named(decl.name).filter((d) => d.kind === 'module' && d.fullName === decl.fullName);
     if (!decl.owner || decl.fullName) return [decl];
@@ -78,7 +78,7 @@ class Project {
   }
 
   resolve(ref, seen = new Set()) {
-    // `x = x.next`: чтобы узнать тип `x`, снова нужен `x`.
+    // `x = x.next`: to find the type of `x`, we need `x` again.
     if (seen.has(ref)) return [];
     seen = new Set(seen).add(ref);
     switch (ref.kind) {
@@ -102,7 +102,7 @@ class Project {
     }
   }
 
-  /** Тип или константа по имени, как его видно из `path`. */
+  /** A type or constant by its name, as seen from `path`. */
   constants(name, path, file) {
     const all = this.named(name.split('::').at(-1)).filter((d) => d.fullName);
     for (let outer = path; ; outer = outer.split('::').slice(0, -1).join('::')) {
@@ -127,7 +127,7 @@ class Project {
     const name = methodName(ref.name);
     const type = ref.receiver && this.typeOf(ref.receiver, seen);
     if (type) return this.membersOf(type, name, type.file ?? ref.file);
-    // Тип неизвестен: подходят все поля и методы с таким именем.
+    // The type is unknown: all fields and methods with this name match.
     return nearest(this.named(name).filter((d) => d.owner && !d.fullName && d.kind !== 'variant'), ref.file);
   }
 
@@ -141,11 +141,11 @@ class Project {
     return this.resolve(callee, seen).flatMap((d) => d.params ?? []).filter((d) => d.name === ref.name);
   }
 
-  /** Члены типа, а если их там нет, то родителя и миксинов. */
+  /** Members of the type, or of its parent and mixins if the type has none. */
   membersOf(type, name, file, seen = new Set()) {
     const types = this.constants(type.name, type.path, file).filter((d) => TYPES.has(d.kind));
     const members = this.named(name).filter((d) => !d.fullName);
-    // Встроенный тип: у него видно только то, что добавил `extend`.
+    // A built-in type: only what `extend` added is visible.
     if (!types.length) return members.filter((d) => d.owner === type.name);
     const own = unique(types.flatMap((t) => nearest(members.filter((d) => d.owner === t.fullName), t.file)));
     if (own.length) return own;
@@ -155,7 +155,7 @@ class Project {
     }));
   }
 
-  /** Тип значения `{ name, path, file }` или `undefined`, если по тексту его не узнать. */
+  /** The type of the value `{ name, path, file }`, or `undefined` if the text does not tell it. */
   typeOf(ref, seen) {
     if (ref.literal) return { name: ref.literal, path: '' };
     if (ref.kind === 'self') return ref.path ? { name: ref.path, path: '' } : undefined;
@@ -175,13 +175,13 @@ class Project {
   }
 }
 
-/** Файлы бывают отдельными программами с одинаковыми именами, поэтому сначала берём свой файл. */
+/** Files can be separate programs with the same names, so we take the file itself first. */
 function nearest(decls, file) {
   const own = decls.filter((d) => d.file === file);
   return own.length ? own : decls;
 }
 
-/** Внутри класса голое имя это само поле, а через точку сначала геттер или сеттер. */
+/** Inside a class a bare name is the field itself, after a dot the getter or setter goes first. */
 function preferred(ref, decls) {
   const pick = (test) => {
     const found = decls.filter(test);
@@ -195,7 +195,7 @@ function preferred(ref, decls) {
   return decls;
 }
 
-/** `create!` вызывает `create`: вариант с `!` даёт компилятор. */
+/** `create!` calls `create`: the compiler provides the variant with `!`. */
 function methodName(name) {
   return name.replace(/!$/, '');
 }

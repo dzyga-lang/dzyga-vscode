@@ -5,7 +5,7 @@ const { KINDS } = require('./kinds');
 const FILES = '**/{*.dzg,Spinfile}';
 const IGNORED = '**/{node_modules,target,.git}/**';
 
-/** Переход к объявлению (F12), поиск использований (Shift+F12) и символы проекта (Cmd+T). */
+/** Go to definition (F12), find references (Shift+F12) and project symbols (Cmd+T). */
 function registerNavigation(context) {
   const files = new ProjectFiles();
   const watcher = vscode.workspace.createFileSystemWatcher(FILES);
@@ -14,7 +14,7 @@ function registerNavigation(context) {
     watcher.onDidCreate((uri) => files.changed(uri)),
     watcher.onDidChange((uri) => files.changed(uri)),
     watcher.onDidDelete((uri) => files.changed(uri)),
-    // Несохранённые правки пропали вместе с вкладкой: дальше верим диску.
+    // Unsaved changes are gone together with the tab: from now on we trust the disk.
     vscode.workspace.onDidCloseTextDocument(({ uri }) => files.changed(uri)),
     vscode.workspace.onDidChangeWorkspaceFolders(() => files.reset()),
 
@@ -42,7 +42,7 @@ function registerNavigation(context) {
   );
 }
 
-/** Держит разобранными файлы проекта. Читает их при первом запросе, потом только изменённые. */
+/** Keeps the project files parsed. Reads them on the first request, then only the changed ones. */
 class ProjectFiles {
   constructor() {
     this.reset();
@@ -69,13 +69,13 @@ class ProjectFiles {
     this.stale.clear();
     await Promise.all(stale.map((uri) => this.read(uri)));
 
-    // Старая версия файла из окна diff и новая вкладка без имени в проект не входят,
-    // их разбираем, только если спрашивают про них самих.
+    // An old version of a file from the diff window and a new untitled tab are not part of the
+    // project, we parse them only when asked about them.
     if (this.guest && this.guest !== current?.uri.toString()) {
       this.forget(this.guest);
       this.guest = undefined;
     }
-    // В открытых файлах могут быть несохранённые правки.
+    // Open files may have unsaved changes.
     for (const document of vscode.workspace.textDocuments) {
       if (document.languageId !== 'dzyga') continue;
       const file = document.uri.toString();
@@ -97,7 +97,7 @@ class ProjectFiles {
     try {
       this.set(file, new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)));
     } catch {
-      // Файл удалили.
+      // The file was deleted.
       this.forget(file);
     }
   }

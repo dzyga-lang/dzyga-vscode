@@ -10,7 +10,7 @@ async function open(name) {
   return document;
 }
 
-/** Запускает файл командой и возвращает то, что попало в Problems. */
+/** Runs the file with the command and returns what got into Problems. */
 async function problems(name) {
   const { uri } = await open(name);
   const ended = new Promise((resolve) => {
@@ -31,8 +31,8 @@ exports.run = async () => {
   const warning = await problems('warning.dzg');
   console.log(warning);
   assert.equal(warning.length, 2);
-  assert.match(warning[0], /^Error 5:6 panic: деление на ноль/);
-  assert.match(warning[1], /^Warning 2:1 `n` уже есть/);
+  assert.match(warning[0], /^Error 5:6 panic: division by zero/);
+  assert.match(warning[1], /^Warning 2:1 `n` already exists/);
 
   const broken = await problems('broken.dzg');
   console.log(broken);
@@ -45,7 +45,7 @@ exports.run = async () => {
   const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', document.uri);
   assert.deepEqual(symbols.map((s) => [s.name, s.children.map((c) => c.name)]), [['User', ['name', 'rename']]]);
 
-  // Объявление в одном файле, использования в другом.
+  // The declaration is in one file, the uses are in another.
   const main = await open('main.dzg');
   const show = (items) => items.map((l) => `${l.uri.path.split('/').at(-1)}:${l.range.start.line + 1}:${l.range.start.character + 1}`).sort();
   const definitions = async (line, column) =>
@@ -56,29 +56,30 @@ exports.run = async () => {
   assert.deepEqual(await definitions(1, 6), ['main.dzg:1:1']);
   assert.deepEqual(await references(1, 11), ['main.dzg:1:17', 'main.dzg:2:11', 'user.dzg:2:3']);
 
-  // Из вкладки без имени видно и её саму, и проект, а она из проекта не видна.
+  // An untitled tab sees both itself and the project, but the project does not see the tab.
   const own = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, new vscode.Position(0, 6));
   assert.deepEqual(show(own), [`${document.uri.path}:1:7`]);
   assert.deepEqual(await definitions(0, 8), ['user.dzg:1:7']);
 
-  // Несохранённая правка и правка файла на диске тоже видны.
+  // An unsaved change and a change of the file on disk are visible too.
   await vscode.commands.executeCommand('type', { text: '\n' });
   assert.deepEqual(await definitions(2, 6), ['main.dzg:2:1']);
   const userFile = vscode.Uri.joinPath(main.uri, '../user.dzg');
-  await vscode.workspace.fs.writeFile(userFile, Buffer.from('# пользователь\nclass User\n  name : String\nend\n'));
+  await vscode.workspace.fs.writeFile(userFile, Buffer.from('# user\nclass User\n  name : String\nend\n'));
   await wait(2000);
   assert.deepEqual(await definitions(1, 8), ['user.dzg:2:7']);
   const found = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'User');
   assert.ok(found.some((s) => s.name === 'User' && s.location.uri.path.endsWith('user.dzg')));
 
-  // Enter после строки, которая открывает блок, добавляет отступ, а `end` его убирает.
+  // Enter after a line that opens a block adds an indent, and `end` removes it.
   const typed = await vscode.workspace.openTextDocument({ language: 'dzyga', content: '' });
   const editor = await vscode.window.showTextDocument(typed);
-  // Паузы как у человека: пока VS Code не разобрал строку на токены, отступ он не меняет.
+  // Pauses like a human makes: until VS Code has split the line into tokens, it does not change
+  // the indent.
   for (const text of ['items.each do |n|', '\n', 'puts n', '\n', 'e', 'n', 'd']) {
     await vscode.commands.executeCommand('type', { text });
     await wait(200);
   }
   assert.equal(editor.document.getText(), 'items.each do |n|\n  puts n\nend');
-  console.log('проверка в VS Code прошла');
+  console.log('the check in VS Code passed');
 };

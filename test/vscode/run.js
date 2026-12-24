@@ -1,4 +1,4 @@
-// Запускает проверку в установленном VS Code с отдельным чистым профилем.
+// Runs the check in the installed VS Code with a separate clean profile.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,13 +8,13 @@ const code = process.env.VSCODE ?? '/Applications/Visual Studio Code.app/Content
 const root = path.join(__dirname, '../..');
 const dzyga = process.env.DZYGA ?? path.join(root, '../dzyga/target/debug/dzyga');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dzyga-'));
-const files = path.join(temp, 'папка с пробелом');
+const files = path.join(temp, 'folder with a space φ');
 fs.mkdirSync(path.join(files, '.vscode'), { recursive: true });
 fs.writeFileSync(path.join(files, '.vscode/settings.json'), JSON.stringify({ 'dzyga.path': dzyga }));
 fs.writeFileSync(path.join(files, 'warning.dzg'), 'n = 5\nfor n in 1..2\n  puts n\nend\nputs 1 / 0\n');
-fs.writeFileSync(path.join(files, 'broken.dzg'), 'puts "a"\nпуть = 2;\n');
+fs.writeFileSync(path.join(files, 'broken.dzg'), 'puts "a"\nτιμή = 2;\n');
 fs.writeFileSync(path.join(files, 'user.dzg'), 'class User\r\n  name : String\r\nend\r\n');
-fs.writeFileSync(path.join(files, 'main.dzg'), 'user = User.new(name: "Аня")\nputs user.name\n');
+fs.writeFileSync(path.join(files, 'main.dzg'), 'user = User.new(name: "Anya")\nputs user.name\n');
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;

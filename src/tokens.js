@@ -1,4 +1,5 @@
-// Делит текст на токены по правилам лексера dzyga. Ошибки пропускает: файл в редакторе часто не дописан.
+// Splits text into tokens by the rules of the dzyga lexer. Skips errors: a file in the editor is
+// often unfinished.
 
 const KEYWORDS = new Set(
   ('def class struct enum module mixin macro quote include if elsif else case in then while for do end begin ' +
@@ -10,9 +11,9 @@ const NUMBER = /[0-9][A-Za-z0-9_]*(?:\.[0-9][A-Za-z0-9_]*)?/y;
 const OPERATOR = /\?\?=|<=>|\.\.\.|\?\?|\?\.|::|\.\.|==|!=|<=|>=|<<|&&|\|\||=>|->|[-+*/%]=|[-+*]%|[^\s]/uy;
 
 /**
- * Токен: `{ type, text, start, end, space }`, `space`: был ли перед ним пробел.
- * Типы: name, const, keyword, symbol, string, number, op, newline.
- * Код из `#{}` идёт сразу после своей строки, между `#{` и `}#`.
+ * Token: `{ type, text, start, end, space }`, `space`: whether there was a space before it.
+ * Types: name, const, keyword, symbol, string, number, op, newline.
+ * Code from `#{}` goes right after its string, between `#{` and `}#`.
  */
 function tokenize(text) {
   const tokens = [];
@@ -32,7 +33,7 @@ function tokenize(text) {
     if (!/^[A-Z]/.test(word)) pos += match(SUFFIX)?.length ?? 0;
   };
 
-  // Вложенные строки держим в списке, а не в рекурсии: глубина текста не ограничена.
+  // Nested strings are kept in a list, not in recursion: the depth of the text is not limited.
   const open = [];
   const readString = (quote) => {
     while (pos < text.length) {
@@ -61,7 +62,7 @@ function tokenize(text) {
     const inside = open.at(-1);
     const prev = tokens.at(-1);
     if (c === '\n') {
-      // Вставка в обычной строке не переходит на новую строку.
+      // An interpolation in an ordinary string does not continue on a new line.
       while (open.at(-1)?.quote === '"') {
         open.pop();
         push('op', start, '}#');

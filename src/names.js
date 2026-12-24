@@ -1,6 +1,6 @@
-// Находит в файле объявления и использования имён и решает, какая это переменная.
-// Правила видимости из `dzyga-specs`: `def` не видит переменные файла, а переменная,
-// созданная в `if`, цикле или блоке, после `end` не видна.
+// Finds declarations and uses of names in a file and decides which variable each one is.
+// Visibility rules from `dzyga-specs`: `def` does not see variables of the file, and a variable
+// created in an `if`, a loop or a block is not visible after `end`.
 
 const { tokenize } = require('./tokens');
 
@@ -13,20 +13,20 @@ const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=']);
 const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[']);
 
 /**
- * Объявление: `{ name, kind, start, end, owner, fullName, params, parents, type, value }`.
- * `owner` это полное имя типа или модуля, у переменных его нет.
+ * Declaration: `{ name, kind, start, end, owner, fullName, params, parents, type, value }`.
+ * `owner` is the full name of the type or module, variables do not have it.
  *
- * Использование: `{ name, kind, start, end, path, ... }`, где `kind`:
- * - `local`: переменная этого файла, она в `target`;
- * - `bare`: имя без точки, не переменная;
- * - `member`: имя после точки, слева `receiver`;
- * - `const`: класс, модуль или константа, полное имя в `name`;
- * - `named`: имя аргумента, функция в `callee`;
+ * Use: `{ name, kind, start, end, path, ... }`, where `kind` is:
+ * - `local`: a variable of this file, it is in `target`;
+ * - `bare`: a name without a dot, not a variable;
+ * - `member`: a name after a dot, `receiver` is on the left;
+ * - `const`: a class, module or constant, the full name is in `name`;
+ * - `named`: an argument name, the function is in `callee`;
  * - `symbol`, `decorator`, `macro`, `self`.
  */
 function analyze(text) {
   const tokens = tokenize(text);
-  // Поле могут объявить ниже метода, поэтому сначала собираем поля.
+  // A field may be declared below a method, so we collect the fields first.
   const { decls } = pass(tokens, new Set());
   const fields = new Set(decls.filter((d) => d.kind === 'field').map((d) => `${d.owner}.${d.name}`));
   return pass(tokens, fields);
@@ -38,7 +38,7 @@ function pass(tokens, fields) {
   const decls = [];
   const refs = [];
   const frames = [newFrame('file', { barrier: true })];
-  const marks = new Map(); // Номер токена → что здесь объявлено.
+  const marks = new Map(); // Token number → what is declared here.
   const parens = [];
   const assigned = [];
   const tokenRefs = new Array(tokens.length);
@@ -50,7 +50,7 @@ function pass(tokens, fields) {
   const isConst = (i) => tokens[i]?.type === 'const';
   const isLineEnd = (i) => !tokens[i] || tokens[i].type === 'newline';
 
-  /** Начинается ли здесь новая команда. */
+  /** Whether a new statement starts here. */
   const startsStatement = (i) =>
     isLineEnd(i - 1) || is(i - 1, 'then', 'else', 'do', 'begin', 'finally', '{') || tokens[i - 1].closesParams === true;
   const startsDeclaration = (i) => {
@@ -101,7 +101,7 @@ function pass(tokens, fields) {
     return ref;
   }
 
-  /** Тип после `:`, например `Http::Url`. Для кортежей и лямбд `undefined`. */
+  /** The type after `:`, for example `Http::Url`. `undefined` for tuples and lambdas. */
   function typeAfter(i) {
     if (!is(i, ':')) return undefined;
     i++;
@@ -123,7 +123,7 @@ function pass(tokens, fields) {
     return i;
   }
 
-  /** Номер закрывающей скобки для открывающей в `i`. */
+  /** Number of the closing bracket for the opening one at `i`. */
   function closing(i) {
     let depth = 0;
     for (let j = i; j < tokens.length; j++) {
@@ -133,7 +133,7 @@ function pass(tokens, fields) {
     return -1;
   }
 
-  /** Отмечает параметры между скобками. Возвращает место после закрывающей. */
+  /** Marks the parameters between brackets. Returns the position after the closing one. */
   function markParams(open, kind, frame, owner) {
     const end = closing(open);
     if (end < 0) return open + 1;
@@ -203,7 +203,7 @@ function pass(tokens, fields) {
     });
   }
 
-  /** Имя в начале команды, которое создаёт или меняет переменную. */
+  /** A name at the start of a statement that creates or changes a variable. */
   function assignment(i) {
     // `count, sum = stats(...)`
     let last = i;
@@ -252,7 +252,7 @@ function pass(tokens, fields) {
         return;
       case 'if':
       case 'case':
-        // После значения это `if` в конце строки, у него нет `end`.
+        // After a value this is an `if` at the end of a line, it has no `end`.
         if (starts || (tokens[i - 1].type === 'op' && !is(i - 1, ')', ']', '}', '}#', '?')) || is(i - 1, 'try', 'elsif')) {
           push(text);
         }
@@ -270,7 +270,7 @@ function pass(tokens, fields) {
         return;
       }
       case 'do':
-        // У лямбды `->(x) do` место для параметров уже есть.
+        // The lambda `->(x) do` already has a place for its parameters.
         markBlockParams(i + 1, tokens[i].lambda ? frame : push(text));
         return;
       case 'elsif':
@@ -316,7 +316,7 @@ function pass(tokens, fields) {
       const glued = i > 0 && !tokens[i].space;
       parens.push(glued ? tokenRefs[i - 1] : undefined);
     } else if (text === ')') {
-      // Для `User.new(...).name` запоминаем, что вызвали перед скобками.
+      // For `User.new(...).name` we remember what was called before the brackets.
       tokenRefs[i] = parens.pop();
     }
   }
@@ -358,7 +358,7 @@ function pass(tokens, fields) {
         return;
       }
       if (text === 'stub' && isConst(i + 1)) push('stub');
-      // `on :test` в `config` закрывают через `end`, хотя `do` там нет.
+      // `on :test` in `config` is closed with `end`, although it has no `do`.
       if (text === 'on' && tokens[i + 1]?.type === 'symbol') push('on');
       if (MODIFIERS.has(text) && (isName(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
         return;
@@ -379,7 +379,7 @@ function pass(tokens, fields) {
     }
     if (is(i + 1, ':') && !tokens[i + 1].space) {
       refer(i, 'named', { callee: parens.at(-1) });
-      // `f(name:)` это то же, что `f(name: name)`.
+      // `f(name:)` is the same as `f(name: name)`.
       if (!is(i + 2, ',', ')') && !isLineEnd(i + 2)) return;
     }
     if (is(i - 1, '@') && !tokens[i].space) return refer(i, 'decorator');
@@ -399,7 +399,8 @@ function pass(tokens, fields) {
     }
     if (isLineEnd(i - 1)) {
       lineIndent = token.start - lineStart;
-      // Файл не дописан и `end` не хватает: объявление с меньшим отступом закрывает всё лишнее.
+      // The file is unfinished and an `end` is missing: a declaration with a smaller indent
+      // closes everything extra.
       const next = isName(i) && MODIFIERS.has(token.text) ? i + 1 : i;
       if (is(next, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro')) {
         while (frames.length > 1 && top().indent >= lineIndent) frames.pop();
@@ -420,7 +421,7 @@ function pass(tokens, fields) {
   for (const [decl, start] of assigned) decl.value = valueOf(start);
   return { decls, refs };
 
-  /** По чему можно узнать тип значения: `User.new(...)`, `"текст"`, `[1, 2]`. */
+  /** What tells us the type of a value: `User.new(...)`, `"text"`, `[1, 2]`. */
   function valueOf(i) {
     if (is(i, 'try')) i++;
     const literal = { string: 'String', number: 'Number' }[tokens[i]?.type];

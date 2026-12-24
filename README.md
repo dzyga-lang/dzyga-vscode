@@ -1,26 +1,26 @@
-# Dzyga для VS Code
+# Dzyga for VS Code
 
-Поддержка языка [Dzyga](https://github.com/dzyga-lang/dzyga): файлы `.dzg` и `Spinfile`.
+Support for the [Dzyga](https://github.com/dzyga-lang/dzyga) language: `.dzg` files and `Spinfile`.
 
-## Что умеет
+## Features
 
-- Подсветка, в том числе кода внутри `#{}` и блоков ` ```dzyga ` в Markdown. То, чего в языке нет (`'текст'`, `;`, `||=`, `**`, имена кириллицей), отмечается как ошибка.
-- Отступы, парные скобки, комментарий по `Cmd+/`, сворачивание блоков.
-- Outline и переход к объявлению в файле по `Cmd+Shift+O`.
-- Переход к объявлению: `F12` или `Cmd`+клик. Работает для классов, методов, полей, констант, переменных и параметров, в том числе между файлами.
-- Где используется: `Shift+F12`. Поиск объявления по всему проекту: `Cmd+T`.
-- Сниппеты: `def`, `defn`, `class`, `struct`, `enum`, `module`, `error`, `if`, `ife`, `ift`, `while`, `for`, `case`, `begin`, `do`, `->`.
-- Кнопка ▶ и команда «Dzyga: Запустить файл». Ошибки, предупреждения и `panic` попадают в Problems.
+- Highlighting, including code inside `#{}` and ` ```dzyga ` blocks in Markdown. Things the language does not have (`'text'`, `;`, `||=`, `**`, names with non-ASCII letters) are marked as errors.
+- Indentation, bracket pairs, comments with `Cmd+/`, block folding.
+- Outline and go to symbol in the file with `Cmd+Shift+O`.
+- Go to definition: `F12` or `Cmd`+click. Works for classes, methods, fields, constants, variables and parameters, also across files.
+- Find references: `Shift+F12`. Search for a definition in the whole project: `Cmd+T`.
+- Snippets: `def`, `defn`, `class`, `struct`, `enum`, `module`, `error`, `if`, `ife`, `ift`, `while`, `for`, `case`, `begin`, `do`, `->`.
+- The ▶ button and the "Dzyga: Run File" command. Errors, warnings and `panic` go to Problems.
 
-Ошибки появляются только после запуска: команды, которая проверяет файл и не выполняет его, у `dzyga` пока нет. Автодополнения пока нет, оно будет вместе с LSP, после этапа 2б.
+Errors appear only after a run: `dzyga` has no command yet that checks a file without running it. There is no completion yet, it will come with the LSP, after stage 2b.
 
-Переход работает по тексту, проверки типов ещё нет. Тип слева от точки понятен из `User.new(...)`, `user : User` или результата метода. Если он неизвестен, как у `n` в `users.each { |n| n.name }`, показываем все поля и методы с таким именем. Если имя объявлено и в этом файле, и в других, берём этот файл.
+Navigation works on the text, there is no type checking yet. The type to the left of the dot is known from `User.new(...)`, `user : User` or the result of a method. If it is unknown, like `n` in `users.each { |n| n.name }`, we show all fields and methods with that name. If a name is declared both in this file and in others, we take this file.
 
-Подсвечиваются и конструкции, которые компилятор ещё не выполняет: акторы, контракты, `config`.
+Constructs that the compiler does not run yet are highlighted too: actors, contracts, `config`.
 
-После длинной ветки `in` следующую ветку надо сдвинуть влево руками.
+After a long `in` branch, the next branch has to be moved left by hand.
 
-## Установка
+## Installation
 
 ```bash
 npm install
@@ -28,19 +28,19 @@ npm run package
 code --install-extension dzyga-0.1.0.vsix
 ```
 
-Если `dzyga` нет в `PATH`, укажи путь в настройках:
+If `dzyga` is not in `PATH`, set the path in the settings:
 
 ```json
 "dzyga.path": "~/Projects/dzyga/target/debug/dzyga"
 ```
 
-## Разработка
+## Development
 
 ```bash
-npm test               # подсветка, отступы, Outline, переходы
-npm run test:vscode    # запуск в настоящем VS Code, откроется его окно
+npm test               # highlighting, indentation, Outline, navigation
+npm run test:vscode    # a run in the real VS Code, its window will open
 ```
 
-Тесты сверяют подсветку с примерами и списком слов из `../dzyga`. Если репозитория рядом нет, эти проверки пропускаются.
+The tests check the highlighting against the examples and the word list from `../dzyga`. If that repository is not there, these checks are skipped.
 
-`npm run test:vscode` берёт VS Code из `/Applications` и `dzyga` из `../dzyga/target/debug`. Другие пути задают переменные `VSCODE` и `DZYGA`.
+`npm run test:vscode` takes VS Code from `/Applications` and `dzyga` from `../dzyga/target/debug`. The variables `VSCODE` and `DZYGA` set other paths.

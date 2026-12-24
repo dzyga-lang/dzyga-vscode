@@ -49,7 +49,7 @@ async function runCurrentFile(uri) {
     : vscode.window.activeTextEditor?.document;
   if (document?.languageId !== 'dzyga') return;
   if (document.uri.scheme !== 'file') {
-    vscode.window.showWarningMessage('Dzyga: сначала сохрани файл на диск.');
+    vscode.window.showWarningMessage('Dzyga: save the file to disk first.');
     return;
   }
   if (document.isDirty && !(await document.save())) return;
@@ -57,9 +57,9 @@ async function runCurrentFile(uri) {
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   const command = findCommand(folder);
   if (!command) {
-    const settings = 'Открыть настройку';
+    const settings = 'Open Setting';
     const answer = await vscode.window.showErrorMessage(
-      'Dzyga: команда `dzyga` не найдена. Собери её через `cargo build` и укажи путь в `dzyga.path`.',
+      'Dzyga: the `dzyga` command was not found. Build it with `cargo build` and set the path in `dzyga.path`.',
       settings,
     );
     if (answer) vscode.commands.executeCommand('workbench.action.openSettings', 'dzyga.path');
@@ -70,7 +70,7 @@ async function runCurrentFile(uri) {
 }
 
 function runTask(definition, command, folder) {
-  // Файл передаём аргументом без оболочки: пробелы и кавычки в пути ничего не сломают.
+  // The file is passed as an argument without a shell: spaces and quotes in the path break nothing.
   const cwd = folder?.uri.fsPath ?? path.dirname(definition.file);
   const task = new vscode.Task(
     definition,
@@ -84,7 +84,7 @@ function runTask(definition, command, folder) {
   return task;
 }
 
-/** Полный путь к команде из настройки или `undefined`, если её нет. */
+/** Full path to the command from the setting, or `undefined` if there is no such command. */
 function findCommand(folder) {
   const root = (folder ?? vscode.workspace.workspaceFolders?.[0])?.uri.fsPath;
   let command = vscode.workspace.getConfiguration('dzyga', folder).get('path').trim() || 'dzyga';

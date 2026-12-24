@@ -5,21 +5,21 @@ const { before, test } = require('node:test');
 const { loadGrammar, tokenize } = require('./tokenize');
 
 const compiler = path.join(__dirname, '../../dzyga');
-const skip = fs.existsSync(compiler) ? false : 'рядом нет репозитория dzyga';
+const skip = fs.existsSync(compiler) ? false : 'there is no dzyga repository nearby';
 
 let grammar;
 before(async () => {
   grammar = await loadGrammar();
 });
 
-/** Проверяет части строки по порядку: `[текст, начало самого точного scope]`. */
+/** Checks parts of a line in order: `[text, start of the most specific scope]`. */
 function check(source, ...expected) {
   const tokens = tokenize(grammar, source);
   let from = 0;
   for (const [text, scope] of expected) {
     const index = tokens.findIndex((t, i) => i >= from && t.text.trim() === text.trim() && t.scopes.at(-1).startsWith(scope));
     const seen = tokens.map((t) => `${JSON.stringify(t.text)} ${t.scopes.at(-1)}`).join('\n');
-    assert.notEqual(index, -1, `в \`${source}\` нет \`${text}\` как ${scope}:\n${seen}`);
+    assert.notEqual(index, -1, `\`${source}\` has no \`${text}\` as ${scope}:\n${seen}`);
     from = index + 1;
   }
 }
@@ -30,8 +30,8 @@ const invalid = (source) =>
     .map((t) => t.text);
 
 test('names', () => {
-  assert.deepEqual(invalid('путь = 2'), ['путь']);
-  assert.deepEqual(invalid('puts "Привет" # вывод'), []);
+  assert.deepEqual(invalid('τιμή = 2'), ['τιμή']);
+  assert.deepEqual(invalid('puts "γειά" # έξοδος'), []);
   check('create!(name)', ['create!', 'entity.name.function']);
   check('x.blank?()', ['blank?', 'entity.name.function']);
   check('a!=b', ['a', 'variable'], ['!=', 'keyword.operator.comparison'], ['b', 'variable']);
@@ -54,7 +54,7 @@ test('keywords only in their place', () => {
   check('key = 1', ['key', 'variable']);
   check('  key id : Int', ['key', 'storage.modifier'], ['id', 'variable']);
   check('test = 1', ['test', 'variable']);
-  check('test "имя" do', ['test', 'support.function'], ['do', 'keyword.control']);
+  check('test "name" do', ['test', 'support.function'], ['do', 'keyword.control']);
   check('ensures result == old(balance)', ['ensures', 'keyword.other'], ['result', 'variable.language'], ['old', 'keyword.other']);
   check('result = try call.run', ['result', 'variable.other'], ['try', 'keyword.control']);
   check('def f(x : Int) : Int raises NotFound', ['raises', 'keyword.other'], ['NotFound', 'entity.name.type']);
@@ -86,9 +86,9 @@ test('strings', () => {
   check('"\\n\\#"', ['\\n', 'constant.character.escape'], ['\\#', 'constant.character.escape']);
   assert.deepEqual(invalid('"\\q"'), ['\\q']);
   assert.deepEqual(invalid("'x'"), ["'", "'"]);
-  check('"не закрыта\nputs 1', ['puts', 'support.function.builtin']);
-  check('"не закрыта #{x\nputs 1', ['puts', 'support.function.builtin']);
-  check('"не закрыта #{f { x\nputs 1', ['puts', 'support.function.builtin']);
+  check('"not closed\nputs 1', ['puts', 'support.function.builtin']);
+  check('"not closed #{x\nputs 1', ['puts', 'support.function.builtin']);
+  check('"not closed #{f { x\nputs 1', ['puts', 'support.function.builtin']);
 });
 
 test('interpolation', () => {
@@ -128,7 +128,7 @@ test('all keywords and operators of the lexer are known', { skip }, () => {
     const [token] = tokenize(grammar, word);
     assert.match(token.scopes.at(-1), /^(keyword|storage|variable\.language|constant\.language)/, word);
   }
-  // Скобки красит сам VS Code, `|` проверяем в параметрах блока.
+  // Brackets are coloured by VS Code itself, `|` is checked in block parameters.
   for (const op of operators.filter((o) => !/^[(){}[\]]$/.test(o))) {
     const token = tokenize(grammar, `a ${op} b`).find((t) => t.text.trim() === op);
     assert.match(token?.scopes.at(-1) ?? '', /^(keyword|punctuation)/, op);
