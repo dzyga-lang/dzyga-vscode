@@ -395,7 +395,7 @@
           "name": "storage.modifier.dzyga"
         },
         {
-          "match": "^[ \\t]*(every|after)(?=[ \\t]+[^ \\t].*[ \\t]do(?:[ \\t]|$))",
+          "match": "^[ \\t]*(every|after)(?![ \\t]+tags?:)(?=[ \\t]+[^ \\t].*[ \\t]do(?:[ \\t]|$))",
           "captures": {
             "1": {
               "name": "keyword.other.actor.dzyga"
@@ -570,13 +570,89 @@
           }
         },
         {
+          "match": "^[ \\t]*(before|after)(?=[ \\t]+(?:do(?![A-Za-z0-9_])|tags?:))",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(before_worker|test_setup)(?=[ \\t]+do(?![A-Za-z0-9_]))",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(let)(?=[ \\t]+[a-z_][A-Za-z0-9_]*[ \\t]*(?:=(?!=)|:|#|$))",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(shared_examples|it_behaves_like)(?=[ \\t]+\")",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(should)(?=[ \\t]+(?!(?:if|rescue|do|then|in|end)(?![A-Za-z0-9_]))[a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(matcher)(?=[ \\t]+(?!(?:if|rescue|do|then|in|end)(?![A-Za-z0-9_]))[a-z_][A-Za-z0-9_]*(?:\\(|[ \\t]*(?:#|$)))",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(factory)(?=[ \\t]+[A-Z$])",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^[ \\t]*(trait)(?=[ \\t]+:[A-Za-z_])",
+          "captures": {
+            "1": {
+              "name": "support.function.test.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])build(?:_list)?(?=\\((?![A-Z][A-Z0-9_]+[ \\t]*[,)])[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*[ \\t]*[,)])",
+          "name": "support.function.test.dzyga"
+        },
+        {
+          "match": "(?<==|=[ \\t])sequence(?=[ \\t]*\\{|[ \\t]+do(?![A-Za-z0-9_]))",
+          "name": "support.function.test.dzyga"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_])assert_raises(?=\\()",
+          "name": "support.function.test.dzyga"
+        },
+        {
           "match": "(?<![A-Za-z0-9_])stub(?=[ \\t]+[A-Z])",
           "name": "support.function.test.dzyga"
         }
       ]
     },
     "builtin": {
-      "match": "(?<![A-Za-z0-9_])(?:puts|panic|loop|gets|exit|dbg)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))(?![ \\t]*(?:[-+*/%&|^]|<<|>>|\\?\\?)?=(?!=)|[ \\t]+:[ \\t])",
+      "match": "(?<![A-Za-z0-9_])(?:puts|panic|loop|gets|exit|dbg|debugger)(?![A-Za-z0-9_]|\\?(?![.?])|!(?!=))(?![ \\t]*(?:[-+*/%&|^]|<<|>>|\\?\\?)?=(?!=)|[ \\t]+:[ \\t])",
       "name": "support.function.builtin.dzyga"
     },
     "constant": {

@@ -61,6 +61,124 @@ test('keywords only in their place', () => {
   check('for n in 1..2', ['for', 'keyword.control'], ['in', 'keyword.control'], ['1', 'constant.numeric.integer']);
 });
 
+const testWord = 'support.function.test';
+
+/** The first token with this text must be an ordinary name, not a word of the language. */
+function ordinary(source, word) {
+  const token = tokenize(grammar, source).find((t) => t.text.trim() === word);
+  assert.match(token?.scopes.at(-1) ?? '', /^(variable|entity\.name\.function)/, `\`${word}\` in \`${source}\``);
+}
+
+test('debugger', () => {
+  check('debugger', ['debugger', 'support.function.builtin']);
+  check('  debugger if price > 100', ['debugger', 'support.function.builtin'], ['if', 'keyword.control']);
+  ordinary('tool.debugger', 'debugger');
+  ordinary('def debugger : Int', 'debugger');
+  ordinary('debugger_port = 1', 'debugger_port');
+});
+
+test('before, after and around', () => {
+  for (const word of ['before', 'after']) {
+    check(`  ${word} do`, [word, testWord], ['do', 'keyword.control']);
+    check(`  ${word} tag: :db do`, [word, testWord], ['tag', 'variable.parameter'], [':db', 'constant.other.symbol']);
+    ordinary(`${word} = undone`, word);
+    ordinary(`${word}(text, "- ")`, word);
+    ordinary(`range.${word} do`, word);
+    ordinary(`def ${word}(text : String) : String?`, word);
+  }
+  check('  after 5.seconds do', ['after', 'keyword.other.actor']);
+  check('  every 1.minutes do', ['every', 'keyword.other.actor']);
+  // A decorator and a group write `around` the same way.
+  check('  around do |call|', ['around', 'keyword.other.dzyga'], ['call', 'variable.parameter']);
+  check('  around tag: :db do |example|', ['around', 'keyword.other.dzyga'], ['example', 'variable.parameter']);
+  ordinary('around = 1', 'around');
+  ordinary('around(1)', 'around');
+});
+
+test('test_setup and before_worker', () => {
+  check('test_setup do', ['test_setup', testWord], ['do', 'keyword.control']);
+  check('  before_worker do |number|', ['before_worker', testWord], ['number', 'variable.parameter']);
+  for (const word of ['test_setup', 'before_worker']) {
+    ordinary(`${word} = 1`, word);
+    ordinary(`${word}(1)`, word);
+    ordinary(`x.${word} do`, word);
+  }
+});
+
+test('let', () => {
+  check('  let acc = Account.new', ['let', testWord], ['acc', 'variable.other'], ['=', 'keyword.operator.assignment']);
+  check('  let items : Array(Int) = []', ['let', testWord], ['items', 'variable.other'], ['Array', 'entity.name.type']);
+  ordinary('let = 5', 'let');
+  ordinary('let(5)', 'let');
+  ordinary('let + acc', 'let');
+  ordinary('puts let', 'let');
+  ordinary('x.let', 'let');
+});
+
+test('shared_examples and it_behaves_like', () => {
+  check('shared_examples "empty list" do', ['shared_examples', testWord], ['empty list', 'string.quoted.double']);
+  check('  it_behaves_like "empty list"', ['it_behaves_like', testWord], ['empty list', 'string.quoted.double']);
+  for (const word of ['shared_examples', 'it_behaves_like']) {
+    ordinary(`${word} = "a"`, word);
+    ordinary(`${word}("a")`, word);
+    ordinary(`x.${word}`, word);
+  }
+});
+
+test('matcher and should', () => {
+  check('matcher have_balance(amount : Int)', ['matcher', testWord], ['have_balance', 'entity.name.function']);
+  check('matcher be_empty', ['matcher', testWord], ['be_empty', 'variable']);
+  check('  should have_balance(50)', ['should', testWord], ['have_balance', 'entity.name.function']);
+  check('  should be_empty', ['should', testWord], ['be_empty', 'variable']);
+  for (const word of ['matcher', 'should']) {
+    ordinary(`${word} = 5`, word);
+    ordinary(`${word}(5)`, word);
+    ordinary(`${word} if ready`, word);
+    ordinary(`def ${word}(x : Int) : Int`, word);
+    ordinary(`x.${word}`, word);
+  }
+});
+
+test('factories', () => {
+  check('factory User do', ['factory', testWord], ['User', 'entity.name.type']);
+  check('factory Shop::Item do', ['factory', testWord], ['Shop', 'entity.name.type']);
+  ordinary('factory(5)', 'factory');
+  ordinary('factory = 5', 'factory');
+  ordinary('def factory(x : Int) : Int', 'factory');
+
+  check('  trait :admin do', ['trait', testWord], [':admin', 'constant.other.symbol']);
+  ordinary('  trait = 1', 'trait');
+  ordinary('  trait : Symbol', 'trait');
+  ordinary('x.trait', 'trait');
+
+  check('  email = sequence { |n| "user#{n}" }', ['sequence', testWord], ['n', 'variable.parameter']);
+  check('  email = sequence do |n|', ['sequence', testWord], ['n', 'variable.parameter']);
+  ordinary('options = [try sequence]', 'sequence');
+  ordinary('x = sequence', 'sequence');
+  ordinary('sequence(items : Array(Pattern))', 'sequence');
+  ordinary('def sequence : Pattern raises PatternError', 'sequence');
+  ordinary('Pattern.sequence(items)', 'sequence');
+
+  check('assert build(User).name == "Anya"', ['assert', testWord], ['build', testWord], ['User', 'entity.name.type']);
+  check('admin = build(User, :admin, name: "Oleg")', ['build', testWord], [':admin', 'constant.other.symbol']);
+  check('item = build(Shop::Item)', ['build', testWord], ['Shop', 'entity.name.type']);
+  check('users = build_list(User, 3)', ['build_list', testWord], ['3', 'constant.numeric']);
+  ordinary('cycle = build', 'build');
+  ordinary('build(size, size) { |i, j| i }', 'build');
+  ordinary('build(SIZE, 1)', 'build');
+  ordinary('build(Point.new(1), 2)', 'build');
+  ordinary('Matrix.build(4, 4)', 'build');
+  ordinary('Maker.build(User)', 'build');
+});
+
+test('assert_raises', () => {
+  check('e = assert_raises(NotFound) { try find(8) }', ['assert_raises', testWord], ['NotFound', 'entity.name.type']);
+  check('assert assert_raises(NotFound) { try find(8) }.id == 8', ['assert', testWord], ['assert_raises', testWord]);
+  ordinary('assert_raises = 1', 'assert_raises');
+  ordinary('x.assert_raises(NotFound)', 'assert_raises');
+  ordinary('def assert_raises(x : Int)', 'assert_raises');
+});
+
 test('numbers', () => {
   check('1_000', ['1_000', 'constant.numeric.integer']);
   check('0xFF', ['0xFF', 'constant.numeric.hex']);
