@@ -1,13 +1,16 @@
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const vscode = require('vscode');
+const { findCommand } = require('./command');
 const { KINDS } = require('./kinds');
 const { registerNavigation } = require('./navigation');
+const { Server } = require('./server');
 const { findSymbols } = require('./symbols');
 
+let server;
+
 function activate(context) {
-  registerNavigation(context);
+  server = new Server(context);
+  registerNavigation(context, server);
   context.subscriptions.push(
     vscode.commands.registerCommand('dzyga.run', runCurrentFile),
     vscode.languages.registerDocumentSymbolProvider('dzyga', {
@@ -65,8 +68,15 @@ async function runCurrentFile(uri) {
     if (answer) vscode.commands.executeCommand('workbench.action.openSettings', 'dzyga.path');
     return;
   }
+  await server.settle(document);
   const definition = { type: 'dzyga', file: document.uri.fsPath };
   return vscode.tasks.executeTask(runTask(definition, command, folder));
+}
+
+/** What to look for in the output. The server has already shown what is known without a run. */
+function matchers(file) {
+  if (!server.isRunning) return ['$dzyga', '$dzyga-warnings'];
+  return server.hasErrors(vscode.Uri.file(file)) ? [] : ['$dzyga'];
 }
 
 function runTask(definition, command, folder) {
@@ -78,40 +88,14 @@ function runTask(definition, command, folder) {
     `run ${path.basename(definition.file)}`,
     'dzyga',
     new vscode.ProcessExecution(command, ['run', definition.file], { cwd }),
-    ['$dzyga', '$dzyga-warnings'],
+    matchers(definition.file),
   );
   task.presentationOptions = { clear: true, reveal: vscode.TaskRevealKind.Always };
   return task;
 }
 
-/** Full path to the command from the setting, or `undefined` if there is no such command. */
-function findCommand(folder) {
-  const root = (folder ?? vscode.workspace.workspaceFolders?.[0])?.uri.fsPath;
-  let command = vscode.workspace.getConfiguration('dzyga', folder).get('path').trim() || 'dzyga';
-  command = command.replace(/^~(?=[/\\])/, () => os.homedir());
-  if (root) command = command.replaceAll('${workspaceFolder}', () => root);
-
-  if (/[/\\]/.test(command)) {
-    return [path.resolve(root ?? '', command)].flatMap(withExtension).find(isExecutable);
-  }
-  return (process.env.PATH ?? '')
-    .split(path.delimiter)
-    .filter(Boolean)
-    .flatMap((dir) => withExtension(path.join(dir, command)))
-    .find(isExecutable);
+function deactivate() {
+  return server?.stop();
 }
 
-function withExtension(file) {
-  return process.platform === 'win32' && !path.extname(file) ? [`${file}.exe`] : [file];
-}
-
-function isExecutable(file) {
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-
-module.exports = { activate };
+module.exports = { activate, deactivate };
