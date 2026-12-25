@@ -10,6 +10,7 @@ const METHOD = new RegExp(
 );
 const FIELD = new RegExp(`^${MODIFIERS}([a-z_]\\w*)\\s+:\\s+(.+?)(?:\\s+=\\s.*)?$`);
 const CONSTANT = /^([A-Z][A-Z0-9_]*)\s+=(?!=)/;
+const SHARED = /^shared\s+([A-Z]\w*)\s+:\s+(.+)$/;
 const VARIANT = /^([a-z_]\w*)(?:\(.*\))?$/;
 
 /** Returns a tree of `{ name, kind, detail, line, column, endLine, children }`, lines from zero. */
@@ -72,6 +73,8 @@ function declaration(body, parent) {
   }
   match = CONSTANT.exec(body);
   if (match) return { name: match[1], kind: 'constant', detail: '' };
+  match = SHARED.exec(body);
+  if (match) return { name: match[1], kind: 'constant', detail: match[2] };
   // Inside functions `x : Int = 1` is a local variable, we do not show it.
   if (['file', 'module', 'def', 'method', 'function', 'macro', 'decorator'].includes(parent.kind)) return null;
   if (parent.kind === 'enum') {

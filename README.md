@@ -11,6 +11,7 @@ Support for the [Dzyga](https://github.com/dzyga-lang/dzyga) language: `.dzg` fi
 - Hover: the type of a variable, the header of a method, its errors and comment.
 - Go to definition: `F12` or `Cmd`+click. Works for classes, methods, fields, constants, variables and parameters, also across files. In tests it also finds `let`, `matcher`, traits and fields of factories, `shared_examples` and parameters of `stub`. A field or a method that a macro made from a symbol, like `audited :theme`, leads to that symbol.
 - `F12` on `new` leads to `def self.new` if the class or its parent has one, and on `super` to the method of the parent. Names of arguments in `User.new(...)` and `super(...)` lead to parameters or fields. `old` and `result` in `ensures` are words of the language, they lead nowhere.
+- `F12` on a field in `on :test` of a `config` leads to the field, also in an included mixin. `:staging` after `on` and next to `Dzyga.env` leads to `environments` in `Spinfile`. `Sessions[key]?.name` of a `shared` table leads to the field of its values. `env`, `default:`, `prefix:`, `secret` and `on` in a `config` are words of the language, they lead nowhere.
 - Find references: `Shift+F12`. Search for a definition in the whole project: `Cmd+T`.
 - Snippets: `def`, `defn`, `class`, `struct`, `enum`, `module`, `error`, `if`, `ife`, `ift`, `while`, `for`, `case`, `begin`, `do`, `->`.
 - The ▶ button and the "Dzyga: Run File" command. Errors, warnings and `panic` go to Problems.
@@ -21,7 +22,7 @@ There is no completion yet.
 
 Go to definition asks the server first. If it does not answer, and always for references and symbols, navigation works on the text. Then the type to the left of the dot is known from `User.new(...)`, `user : User` or the result of a method. If it is unknown, like `n` in `users.each { |n| n.name }`, we show all fields and methods with that name. If a name is declared both in this file and in others, we take this file.
 
-Constructs that the compiler does not run yet are highlighted too, for example `config`.
+Constructs that the compiler does not run yet are highlighted too, for example `supervisor`.
 
 After a long `in` branch, the next branch has to be moved left by hand.
 

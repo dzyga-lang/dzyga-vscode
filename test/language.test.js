@@ -93,3 +93,12 @@ def last
       'method area 16-16, method email= 17-18)), enum Status 21-24 (variant ok 22-22, variant paid 23-23), function last 26-27',
   );
 });
+
+test('outline of settings, shared tables and single actors', () => {
+  const source = 'config App, prefix: "A_"\n  secret key : String = env("KEY")\n  on :test\n    size = 1\n  end\n  size : Int = 5\nend\n'
+    + 'shared Hits : Table(String, Int)\nsingle actor Metrics\n  def on_start\n  end\nend';
+  assert.equal(
+    outline(findSymbols(source)),
+    'config App 1-7 (field key 2-2, field size 6-6), constant Hits 8-8, actor Metrics 9-12 (method on_start 10-11)',
+  );
+});

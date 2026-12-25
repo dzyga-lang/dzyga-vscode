@@ -17,7 +17,7 @@ class Project {
   madeByType = null;
 
   set(file, text) {
-    const found = analyze(text);
+    const found = analyze(text, /(^|[/\\])Spinfile$/.test(file));
     for (const item of [...found.decls, ...found.refs, ...found.groups]) item.file = file;
     this.files.set(file, found);
     this.changed();
@@ -113,6 +113,8 @@ class Project {
         return nearest(this.named(ref.name).filter((d) => d.kind === ref.kind), ref.file);
       case 'symbol':
         return nearest(this.named(ref.name).filter((d) => d.kind === 'variant'), ref.file);
+      case 'environment':
+        return this.environment(ref);
       case 'decorator':
       case 'macro':
         return nearest(this.named(ref.name).filter((d) => d.kind === ref.kind), ref.file);
@@ -131,6 +133,18 @@ class Project {
       if (!outer) break;
     }
     return nearest(all.filter((d) => d.fullName.endsWith(`::${name}`)), file);
+  }
+
+  /** `:staging` leads to the list in `Spinfile`. Without a list the names are built in. */
+  environment(ref) {
+    // The program can have its own `Dzyga`.
+    if (ref.of && this.resolve(ref.of).length) return this.resolve({ ...ref, kind: 'symbol' });
+    const found = this.named(ref.name).filter((d) => d.kind === 'environment');
+    // With several projects in the folder we need the closest `Spinfile` above the file.
+    const folder = (file) => file.slice(0, -'Spinfile'.length);
+    const above = found.filter((d) => ref.file.startsWith(folder(d.file)));
+    const closest = Math.max(...above.map((d) => d.file.length));
+    return above.filter((d) => d.file.length === closest);
   }
 
   bare(ref, seen = new Set()) {
@@ -280,6 +294,7 @@ class Project {
 
   /** Members of the type, or of its parent and mixins if the type has none. */
   membersOf(type, name, file, seen = new Set()) {
+    if (type.builtin) return [];
     const types = this.constants(type.name, type.path, file).filter((d) => TYPES.has(d.kind));
     const members = this.named(name).filter((d) => !d.fullName);
     // A built-in type: only what `extend` added is visible.
@@ -301,6 +316,10 @@ class Project {
     if (ref.kind === 'const') {
       const [decl] = this.constants(ref.name, ref.path, ref.file);
       if (decl?.kind !== 'constant') return { name: ref.name, path: ref.path, file: ref.file };
+    }
+    if (ref.kind === 'index') {
+      const [table, ...others] = ref.of?.kind === 'const' ? this.resolve(ref.of, seen) : [];
+      return table?.element && !others.length ? { ...table.element, file: table.file } : undefined;
     }
     if (ref.kind === 'result') return ref.of?.type && { ...ref.of.type, file: ref.of.file };
     if (isNew(ref)) return { name: ref.path, path: '' };

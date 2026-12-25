@@ -573,6 +573,218 @@ test('words of contracts are ordinary names in other places', () => {
   }
 });
 
+const settings = [
+  'enum Level',
+  '  info',
+  '  debug',
+  'end',
+  'mixin Db',
+  '  url : String = env("URL", default: "local")',
+  '  secret password : String = env("PASSWORD")',
+  'end',
+  'config App, prefix: "APP_"',
+  '  include Db',
+  '  level : Level = env("LEVEL", default: :info)',
+  '  size : Int =',
+  '    env("SIZE",',
+  '      default: 5)',
+  '  secret key : String? = env "KEY"',
+  '  on :development,',
+  '    :test',
+  '    url = "test"',
+  '    level = :debug',
+  '    size = 1',
+  '  end',
+  '  on :test',
+  '    size = 2',
+  '  end',
+  'end',
+  'def connect(db : Db)',
+  '  puts db.url, App.url, App.password, App.key',
+  'end',
+  'module Shop',
+  '  config Limits',
+  '    size : Int = 3',
+  '  end',
+  '  puts Limits.size, App.size',
+  'end',
+  'puts Shop::Limits.size',
+].join('\n');
+
+test('config: fields', () => {
+  assert.equal(at(settings, 'App').references, '9:8 27:16 27:25 27:39 33:21');
+  assert.equal(at(settings, 'size').references, '12:3 20:5 23:5 33:25');
+  assert.equal(at(settings, 'size : Int = 3').references, '31:5 33:15 35:19');
+  assert.equal(at(settings, 'key').references, '15:10 27:43');
+  // A field of a mixin, also in `on`.
+  assert.equal(at(settings, 'url').references, '6:3 18:5 27:11 27:20');
+  assert.equal(at(settings, 'password').references, '7:10 27:29');
+  assert.equal(at(settings, 'info').references, '2:3 11:42');
+  assert.equal(at(settings, 'debug').references, '3:3 19:14');
+  // A field that the `config` declares again.
+  const again = 'mixin Db\n  pool : Int = 5\nend\nconfig Main\n  include Db\n  pool : Int = 20\n  on :test\n    ‹pool = 1\n  end\nend';
+  assert.equal(open(again).definition, '6:3');
+});
+
+test('words of settings have no definition', () => {
+  // The program has functions with these names.
+  const words = ['env', 'default', 'prefix', 'secret', 'on', 'development', 'test'];
+  const own = words.map((word) => `def ${word}(default : Int, prefix : Int)\nend\n`).join('');
+  const project = new Project();
+  project.set('a.dzg', own + settings);
+  const found = [...settings.matchAll(/\b(env|default:|prefix:|secret|on|development|test)(?=[ (,\n])/g)];
+  assert.equal(new Set(found.map(([word]) => word)).size, words.length);
+  for (const { 0: word, index } of found) {
+    assert.deepEqual(project.definitions('a.dzg', own.length + index), [], `${word} at ${index}`);
+  }
+});
+
+test('words of settings are ordinary names in other places', () => {
+  const env = 'def env(name : String, default : String) : String\nend\n';
+  assert.equal(open(`${env}x = ‹env("A")`).definition, '1:5');
+  assert.equal(open(`${env}x = env("A", ‹default: "b")`).definition, '1:24');
+  assert.equal(open(`${env}class A\n  x : String = ‹env("A")\nend`).definition, '1:5');
+  // Only `env(...)` as the whole value is a setting.
+  assert.equal(open(`${env}mixin A\n  x : String = ‹env("A").upcase\nend`).definition, '1:5');
+  assert.equal(open(`${env}mixin A\n  def f\n    x : String = ‹env("A")\n  end\nend`).definition, '1:5');
+  assert.equal(open('def on(name : Symbol)\nend\n‹on(:test)').definition, '1:5');
+  // It does not open a block, so `x` is still the parameter.
+  assert.equal(open('def on(name : Symbol)\nend\ndef f(x : Int)\n  ‹on :test\nend').definition, '1:5');
+  assert.equal(open('def on(name : Symbol)\nend\ndef f\n  on :test\nend\nx = 1\nputs ‹x').definition, '6:1');
+  assert.equal(open('def secret(x : Int)\nend\nx = 1\n‹secret x').definition, '1:5');
+  assert.equal(open('def f(prefix : Int)\nend\nf(‹prefix: 1)').definition, '1:7');
+  assert.equal(open('config = 5\nputs ‹config').definition, '1:1');
+  assert.equal(open('def config(n : Int)\nend\nclass App\nend\n‹config App.size').definition, '1:5');
+});
+
+test('environments', () => {
+  const sources = {
+    'shop/Spinfile': 'dzyga "0.1"\nenvironments :development, :test,\n  :staging, :production\n',
+    'other/Spinfile': 'environments :development, :test, :production, :staging\n',
+    'shop/lib/app.dzg': 'config App\n  size : Int = 1\n  on :test, :‹staging\n    size = 2\n  end\nend\n'
+      + 'puts 1 if Dzyga.env == :staging\nputs 2 if :staging != Dzyga.env\ncase Dzyga.env\nin :staging then 1\nelse 2\nend\n'
+      + 'enum Place\n  staging\nend\nplace : Place = :staging',
+  };
+  assert.equal(open(sources).definition, 'shop/Spinfile:3:4');
+  const places = 'shop/lib/app.dzg:3:14 shop/lib/app.dzg:7:25 shop/lib/app.dzg:8:12 shop/lib/app.dzg:10:5 shop/Spinfile:3:4';
+  assert.deepEqual(open(sources).references.split(' ').sort(), places.split(' ').sort());
+  // The same from the list itself.
+  const list = { ...sources, 'shop/Spinfile': sources['shop/Spinfile'].replace(':staging', ':‹staging') };
+  list['shop/lib/app.dzg'] = sources['shop/lib/app.dzg'].replace('‹', '');
+  assert.equal(open(list).definition, 'shop/Spinfile:3:4');
+  assert.deepEqual(open(list).references.split(' ').sort(), places.split(' ').sort());
+  // Without a list they are built in, a variant with this name is something else.
+  const enumeration = 'enum Place\n  test\nend\n';
+  assert.equal(open(`${enumeration}puts Dzyga.env == :‹test`).definition, '');
+  assert.equal(open(`${enumeration}config A\n  on :‹test\n  end\nend`).definition, '');
+  // The program has its own `Dzyga`.
+  assert.equal(open(`${enumeration}class Dzyga\n  def self.env : Place\n    :test\n  end\nend\nDzyga.env == :‹test`).definition, '2:3');
+  // Only in `Spinfile`.
+  assert.equal(open('def environments(name : Symbol)\nend\n‹environments :test').definition, '1:5');
+});
+
+const tables = [
+  'class User',
+  '  name : String',
+  '  size : Int',
+  'end',
+  'class Other',
+  '  name : String',
+  'end',
+  'struct Table',
+  '  size : Int',
+  'end',
+  'shared Sessions : Table(String, User)',
+  'module Shop',
+  '  shared Stock : Table((Int, String), Shop::Item?)',
+  '  struct Item',
+  '    name : String',
+  '  end',
+  '  Stock[1] = 5',
+  'end',
+  'Sessions["a"] = user',
+  'puts Sessions["a"]?.name, Shop::Stock[1]?.name',
+  'copy = Sessions["a"]',
+  'copy.name = "b"',
+  'puts Sessions.size, Table.new(size: 1).size',
+].join('\n');
+
+test('shared table', () => {
+  assert.equal(at(tables, 'Sessions').references, '11:8 19:1 20:6 21:8 23:6');
+  assert.equal(at(tables, 'Stock').references, '13:10 17:3 20:33');
+  // The type of the values is known.
+  assert.equal(at(tables, 'name').references, '2:3 20:21 22:6');
+  assert.equal(at(tables, 'name', 3).references, '15:5 20:43');
+  // The table of the language is not the own `Table`.
+  assert.equal(at(tables, 'Table').references, '8:8 23:21');
+  assert.equal(at(tables, 'Table(').definition, '');
+  assert.equal(open(tables.replace('Sessions.size', 'Sessions.‹size')).definition, '');
+  assert.equal(open('shared = 1\nputs ‹shared').definition, '1:1');
+  assert.equal(open({ 'a.dzg': '‹Hits["a"] = 1', 'b.dzg': 'shared Hits : Table(String, Int)' }).definition, 'b.dzg:1:8');
+});
+
+test('single actor and main actor', () => {
+  const source = [
+    'class Other',
+    '  def add(size : Int)',
+    '  end',
+    'end',
+    'single actor Metrics',
+    '  count : Int = 0',
+    '  def on_start',
+    '    self.count = 1',
+    '  end',
+    '  def add(size : Int) : Int',
+    '    count += size',
+    '  end',
+    'end',
+    'module Shop',
+    '  main actor Ui',
+    '    def add(size : Int)',
+    '    end',
+    '  end',
+    'end',
+    'def report(metrics : Metrics)',
+    '  metrics.add(size: 1)',
+    'end',
+    'Metrics.add(size: 2)',
+    'm = Metrics',
+    'm.add(3)',
+    'Shop::Ui.add(size: 4)',
+  ].join('\n');
+  assert.equal(at(source, 'Metrics').references, '5:14 20:22 23:1 24:5');
+  assert.equal(at(source, 'add', 2).references, '10:7 21:11 23:9 25:3');
+  assert.equal(at(source, 'size', 2).references, '10:11 11:14 21:15 23:13');
+  assert.equal(at(source, 'count').references, '6:3 8:10 11:5');
+  assert.equal(at(source, 'on_start').definition, '7:7');
+  assert.equal(at(source, 'Ui').references, '15:14 26:7');
+  assert.equal(at(source, 'add', 3).references, '16:9 26:10');
+  assert.equal(at(source, 'single').definition, '');
+  assert.equal(open('def main(x : Int)\nend\nactor = 1\n‹main actor').definition, '1:5');
+  assert.equal(open('single = 1\nputs ‹single').definition, '1:1');
+});
+
+test('ActorDown', () => {
+  const source = 'error Other\n  message : String\nend\nbegin\n  calc.div(0)\nrescue e : ActorDown\n  puts e.message\nend';
+  assert.equal(open(source.replace('e.message', '‹e.message')).definition, '6:8');
+  // Built-in errors have no declaration, and `message` of another error is not theirs.
+  assert.equal(open(source.replace('ActorDown', '‹ActorDown')).definition, '');
+  assert.equal(open(source.replace('e.message', 'e.‹message')).definition, '');
+  const own = `error ActorDown\n  message : String\nend\n${source}`;
+  assert.equal(open(own.replace('e.message', 'e.‹message')).definition, '2:3');
+});
+
+test('parallel_map', () => {
+  const source = 'class Page\n  size : Int\nend\ndef load(url : String) : Page\nend\nlimit = 5\n'
+    + 'urls.parallel_map(limit: limit) { |url| load(url) }\npages.parallel_map(limit: 2, &:size)';
+  assert.equal(at(source, 'limit').references, '6:1 7:26');
+  assert.equal(at(source, 'limit:').definition, '');
+  assert.equal(at(source, 'parallel_map').definition, '');
+  assert.equal(at(source, 'url|').references, '7:36 7:46');
+  assert.equal(at(source, 'load').references, '4:5 7:41');
+  assert.equal(at(source, 'size').references, '2:3 8:32');
+});
+
 test('examples: every own name has a definition', { skip }, () => {
   const builtin = new Set([
     'raises', 'puts', 'panic', 'loop', 'around', 'end', 'new', 'gets', 'exit',
