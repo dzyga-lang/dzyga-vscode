@@ -170,9 +170,15 @@ test('unfinished text', () => {
   assert.equal(open('def a(x : Int)\n  if x\n\ndef b(y : Int)\n  ‹y\nend').definition, '4:7');
   const text = 'class A(\n def f("#{ if |x -> { in :a, "" """ rescue e } ]) = :: . @ def self. ->( for in\n' +
     'macro m(\nquote\ndef $("#{\n$(\ndef $a=(\nx = stub A.b(\nmatcher m(\nfactory A do\ntrait :x do\nbuild(A, :x, ' +
-    '\ndescribe "a", tags: [ do\nit_behaves_like "a\nit_behaves_like "b" do\nlet\nshould a(\nsent.calls[0].a ] ]';
-  for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(i));
-  for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(0, i));
+    '\ndescribe "a", tags: [ do\nit_behaves_like "a\nit_behaves_like "b" do\nlet\nshould a(\nsent.calls[0].a ] ]' +
+    '\nclass B < B\ninvariant if\ninvariant a &&\ndef self.new(\nsuper(a: super.b(\ndef f(a\nrequires -\nensures old(result).a { |result|\nensures old(old(\na[0](b: 1)\nself(b: 1)';
+  const read = (part) => {
+    const project = new Project();
+    project.set('a', part);
+    for (const { start } of project.files.get('a').refs) project.definitions('a', start);
+  };
+  for (let i = 0; i <= text.length; i++) read(text.slice(i));
+  for (let i = 0; i <= text.length; i++) read(text.slice(0, i));
 });
 
 /** Moves the cursor: `‹` before the given place, for example `at(source, 'acc', 2)` for the second `acc`. */
@@ -444,6 +450,127 @@ test('names in macros', () => {
 test('macros that call each other do not loop', () => {
   const mixin = (name, macro, other) => `mixin ${name}\n  macro ${macro}\n    quote\n      ${other}\n    end\n  end\nend\n`;
   assert.equal(open(`${mixin('A', 'a', 'b')}${mixin('B', 'b', '‹a')}`).definition, '');
+});
+
+const users = [
+  'class User',
+  '  name : String',
+  '  private hash : String',
+  '  def self.new(name : String, password : String) : User',
+  '    hash = password.upcase',
+  '    user = super(name: name.strip, hash: hash)',
+  '    puts user.name',
+  '    user',
+  '  end',
+  '  def self.guest : User',
+  '    new("Guest", password: "")',
+  '  end',
+  'end',
+  'class Admin < User',
+  '  level : Int = 1',
+  'end',
+  'class Robot < Admin',
+  '  def self.new(number : Int) : Robot',
+  '    super("robot", password: "beep", level: number)',
+  '  end',
+  'end',
+  'User.new(name: "Anya", password: "a")',
+  'boss = Admin.new("Boss", password: "b", level: 5)',
+  'puts boss.level, boss.name',
+  'Admin.new!(name: "Boss", hash: "x")',
+  'Robot.new(number: 1)',
+].join('\n');
+
+test('own `new`: names of arguments', () => {
+  // A parameter of the own `new`, also through the parent, a bare `new` and `super`.
+  assert.equal(at(users, 'password').references, '4:31 5:12 11:18 19:20 22:24 23:26');
+  // `super` of a class without a parent takes fields.
+  assert.equal(at(users, 'name: name').definition, '2:3');
+  assert.equal(at(users, 'hash: hash').definition, '3:11');
+  assert.equal(at(users, 'level: number').definition, '15:3');
+  assert.equal(at(users, 'level: 5').definition, '15:3');
+  // `Admin.new` takes parameters of `User.new`, not its fields.
+  assert.equal(at(users, 'name: "Boss"').definition, '4:16');
+  assert.equal(at(users, 'hash: "x"').definition, '');
+  assert.equal(at(users, 'number: 1').definition, '18:16');
+});
+
+test('own `new`: calls and `super`', () => {
+  assert.equal(at(users, 'new').references, '4:12 11:5 19:5 22:6 23:14 25:7');
+  assert.equal(at(users, 'new', 4).definition, '4:12');
+  assert.equal(at(users, 'super').definition, '');
+  assert.equal(at(users, 'super', 2).definition, '4:12');
+  // The created object has the type of the class.
+  const other = 'class Other\n  name : String\n  level : Int\nend\n';
+  assert.equal(open(other + users.replace('user.name', 'user.‹name')).definition, '6:3');
+  assert.equal(open(other + users.replace('boss.level', 'boss.‹level')).definition, '19:3');
+});
+
+test('own `new`: a local variable with the name of a field', () => {
+  assert.equal(at(users, 'hash = password').references, '5:5 6:42');
+});
+
+test('own `new` of a class around is not used', () => {
+  const source = 'class A\n  def self.new(x : Int) : A\n    super()\n  end\n  class B\n    x : Int\n    def self.make : B\n      ‹new(x: 1)\n    end\n  end\nend';
+  assert.equal(open(source).definition, '');
+  assert.equal(open(source.replace('‹new(', 'new(‹')).definition, '6:5');
+});
+
+test('`super` in a method', () => {
+  const source = 'class A\n  def add(price : Int)\n  end\nend\nclass B < A\n  def add(price : Int)\n    super(price: price)\n  end\nend';
+  assert.equal(at(source, 'super').definition, '2:7');
+  assert.equal(at(source, 'price:').definition, '2:11');
+  assert.equal(at(source, 'add').references, '2:7 7:5');
+});
+
+const account = [
+  'class Money',
+  '  size : Int',
+  'end',
+  'class Other',
+  '  size : Int',
+  'end',
+  'class Account',
+  '  balance : Money',
+  '  items : Array(Int) = []',
+  '  invariant balance.size >= 0',
+  '  def withdraw(sum : Int) : Money',
+  '    requires sum > 0',
+  '    requires if sum > 1 then true else false end',
+  '    ensures old(balance).size == balance.size + sum &&',
+  '      result.size > 0',
+  '    ensures items.all? { |i|',
+  '      i <= old(sum)',
+  '    }',
+  '    sum = 1',
+  '    balance',
+  '  end',
+  'end',
+].join('\n');
+
+test('names in contracts', () => {
+  assert.equal(at(account, 'balance').references, '8:3 10:13 14:17 14:34 20:5');
+  assert.equal(at(account, 'sum').references, '11:16 12:14 13:17 14:49 17:16 19:5');
+  assert.equal(at(account, 'size').references, '2:3 10:21 14:26 14:42 15:14');
+  assert.equal(at(account, 'items', 2).definition, '9:3');
+});
+
+test('words of contracts have no definition', () => {
+  const words = 'def old(n : Int)\nend\ndef result\nend\ndef requires\nend\ndef ensures\nend\ndef invariant\nend\n';
+  const from = (word, count = 2) => at(words + account, word, count).definition;
+  for (const word of ['requires', 'ensures', 'invariant', 'result']) assert.equal(from(word), '', word);
+  assert.equal(from('old(b', 1), '');
+});
+
+test('words of contracts are ordinary names in other places', () => {
+  assert.equal(open('def old(n : Int) : Int\n  n\nend\ndef f\n  puts ‹old(1)\nend').definition, '1:5');
+  assert.equal(open('def f : Int\n  ensures result > 0\n  result = 1\n  ‹result\nend').references, '3:3 4:3');
+  assert.equal(open('def f(items : A)\n  ensures items.all? { |result| ‹result > 0 }\nend').definition, '2:25');
+  for (const word of ['requires', 'ensures', 'invariant']) {
+    assert.equal(open(`def ${word}(x : Int)\nend\ndef f\n  ‹${word}(5)\nend`).definition, '1:5');
+    assert.equal(open(`def f\n  ${word} = 1\n  ${word} - 1\n  ‹${word}\nend`).references, '2:3 3:3 4:3');
+    assert.equal(open(`class A\n  ${word} : Int = 1\n  def f\n    ‹${word}\n  end\nend`).definition, '2:3');
+  }
 });
 
 test('examples: every own name has a definition', { skip }, () => {

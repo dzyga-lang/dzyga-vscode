@@ -8,6 +8,7 @@ Support for the [Dzyga](https://github.com/dzyga-lang/dzyga) language: `.dzg` fi
 - Indentation, bracket pairs, comments with `Cmd+/`, block folding.
 - Outline and go to symbol in the file with `Cmd+Shift+O`.
 - Go to definition: `F12` or `Cmd`+click. Works for classes, methods, fields, constants, variables and parameters, also across files. In tests it also finds `let`, `matcher`, traits and fields of factories, `shared_examples` and parameters of `stub`. A field or a method that a macro made from a symbol, like `audited :theme`, leads to that symbol.
+- `F12` on `new` leads to `def self.new` if the class or its parent has one, and on `super` to the method of the parent. Names of arguments in `User.new(...)` and `super(...)` lead to parameters or fields. `old` and `result` in `ensures` are words of the language, they lead nowhere.
 - Find references: `Shift+F12`. Search for a definition in the whole project: `Cmd+T`.
 - Snippets: `def`, `defn`, `class`, `struct`, `enum`, `module`, `error`, `if`, `ife`, `ift`, `while`, `for`, `case`, `begin`, `do`, `->`.
 - The ▶ button and the "Dzyga: Run File" command. Errors, warnings and `panic` go to Problems.
@@ -16,7 +17,7 @@ Errors appear only after a run: `dzyga` has no command yet that checks a file wi
 
 Navigation works on the text, there is no type checking yet. The type to the left of the dot is known from `User.new(...)`, `user : User` or the result of a method. If it is unknown, like `n` in `users.each { |n| n.name }`, we show all fields and methods with that name. If a name is declared both in this file and in others, we take this file.
 
-Constructs that the compiler does not run yet are highlighted too: actors, contracts, `config`.
+Constructs that the compiler does not run yet are highlighted too, for example `config`.
 
 After a long `in` branch, the next branch has to be moved left by hand.
 

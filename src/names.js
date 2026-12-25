@@ -14,10 +14,13 @@ const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[
 const GROUPS = new Set(['describe', 'context', 'test', 'it', 'shared_examples']);
 const HOOKS = new Set(['before', 'after', 'around']);
 const BUILDERS = new Set(['build', 'build_list']);
+const CONDITION_KEYWORDS = new Set(['nil', 'true', 'false', 'self', 'super', 'if', 'case', 'begin', 'try']);
+const CONDITION_OPERATORS = new Set(['(', '[', '{', '-', '!', '~', '->', '$', '&']);
+const CLOSING = new Set([')', ']', '}', '}#', '?']);
 
 /**
  * Declaration: `{ name, kind, start, end, owner, fullName, params, parents, type, value }`.
- * `owner` is the full name of the type or module, variables do not have it.
+ * `owner` is the full name of the type or module, variables do not have it. `def self.` has `static`.
  *
  * Use: `{ name, kind, start, end, path, ... }`, where `kind` is:
  * - `local`: a variable of this file, it is in `target`;
@@ -28,6 +31,7 @@ const BUILDERS = new Set(['build', 'build_list']);
  * - `field`: a field in a `factory`, `trait`: a trait in `build(User, :admin)`, the type is in `of`;
  * - `matcher`: a name after `should`;
  * - `shared_examples`: the text after `it_behaves_like`;
+ * - `super`: the method of the parent, in `name` is the method around it;
  * - `symbol`, `decorator`, `macro`, `self`.
  *
  * Uses in tests have `group`, uses in a `quote` have `macro`: they also see names from there.
@@ -60,6 +64,7 @@ function pass(text, tokens, fields) {
   const assigned = [];
   const tokenRefs = new Array(tokens.length);
 
+  let contract; // `requires`, `ensures` or `invariant` that we are in.
   let splice; // `$name` or `$(...)` that we are in: `{ end, depth }`.
 
   const top = () => frames.at(-1);
@@ -372,12 +377,13 @@ function pass(text, tokens, fields) {
   function openMethod(i, kind) {
     const abstract = isName(i - 1) && tokens[i - 1].text === 'abstract';
     let at = i + 1;
-    if (is(at, 'self') && is(at + 1, '.')) at += 2;
+    const isStatic = is(at, 'self') && is(at + 1, '.');
+    if (isStatic) at += 2;
     if (isInsertion(at)) {
       // `def $("#{field}=")(value : $type)`: the name is known only after the macro has run.
       if (kind === 'def' && !is(at - 1, '.')) make(at, 'method');
       let after = isName(at + 1) ? at + 2 : closing(at + 1) + 1;
-      const frame = push(kind, { barrier: true, oneLine: abstract });
+      const frame = push(kind, { barrier: true, oneLine: abstract, static: isStatic });
       if (after > 0 && is(after, '=') && is(after + 1, '(')) after++;
       if (after > 0 && is(after, '(')) markParams(after, 'param', frame);
       return;
@@ -394,10 +400,11 @@ function pass(text, tokens, fields) {
     const owner = path();
     marks.set(at, () => {
       const decl = declare(at, kind === 'def' ? (owner ? 'method' : 'function') : kind, {
-        owner, path: owner, setter, params: [],
+        owner, path: owner, setter, static: isStatic, params: [],
       });
-      const frame = push(kind, { barrier: true, oneLine: abstract });
+      const frame = push(kind, { barrier: true, oneLine: abstract, static: isStatic });
       if (kind === 'macro') frame.macro = decl;
+      if (kind === 'def') frame.method = decl;
       if (is(after, '(')) after = markParams(after, 'param', frame, decl);
       decl.type = typeAfter(after);
     });
@@ -413,6 +420,8 @@ function pass(text, tokens, fields) {
       targets.push(next);
     }
     const last = targets.at(-1);
+    // `def self.` has no object, so there `name = ...` is a variable even if there is such a field.
+    const seesFields = !frames.findLast((f) => f.barrier).static;
     const single = last === i && !is(i - 1, '*');
     if (!single && !is(last + 1, '=')) return false;
     const typed = is(i + 1, ':') && tokens[i + 1].space;
@@ -425,7 +434,7 @@ function pass(text, tokens, fields) {
         const { text } = tokens[j];
         const known = !typed && lookup(text);
         if (known) refer(j, 'local', { target: known, write: true });
-        else if (!typed && fields.has(`${path()}.${text}`)) refer(j, 'bare', { write: true });
+        else if (!typed && seesFields && fields.has(`${path()}.${text}`)) refer(j, 'bare', { write: true });
         else {
           const decl = declareLocal(j, 'variable', top().vars, { type: typeAfter(j + 1) });
           if (!decl.type && single && is(equals, '=')) assigned.push([decl, equals + 1]);
@@ -461,7 +470,8 @@ function pass(text, tokens, fields) {
       case 'if':
       case 'case':
         // After a value this is an `if` at the end of a line, it has no `end`.
-        if (starts || (tokens[i - 1].type === 'op' && !is(i - 1, ')', ']', '}', '}#', '?')) || is(i - 1, 'try', 'elsif')) {
+        if (starts || (tokens[i - 1].type === 'op' && !is(i - 1, ')', ']', '}', '}#', '?')) || is(i - 1, 'try', 'elsif')
+          || contract?.at === i - 1) {
           push(text);
         }
         return;
@@ -502,6 +512,11 @@ function pass(text, tokens, fields) {
       case 'self':
         tokenRefs[i] = { kind: 'self', path: path() };
         return;
+      case 'super': {
+        const method = frames.findLast((f) => f.barrier).method;
+        if (method) refer(i, 'super', { name: method.name, static: method.static, write: method.setter });
+        return;
+      }
       case 'end':
         close('end');
     }
@@ -539,7 +554,9 @@ function pass(text, tokens, fields) {
       parens.push(glued ? tokenRefs[i - 1] : undefined);
     } else if (text === ')') {
       // For `User.new(...).name` we remember what was called before the brackets.
-      tokenRefs[i] = parens.pop();
+      const before = parens.pop();
+      // `old(x)` is the same value as `x`.
+      tokenRefs[i] = before?.kind === 'old' ? tokenRefs[i - 1] : before;
     }
   }
 
@@ -568,6 +585,46 @@ function pass(text, tokens, fields) {
     return symbols;
   }
 
+  /**
+   * `requires` and `ensures` in a `def`, `invariant` in a class: with a condition after them. In
+   * other places these are ordinary names.
+   */
+  function openContract(i) {
+    const { text: word } = tokens[i];
+    const { kind, method } = top();
+    if (word === 'invariant' ? !['class', 'actor'].includes(kind)
+      : !['requires', 'ensures'].includes(word) || kind !== 'def') return false;
+    const next = tokens[i + 1];
+    if (isLineEnd(i + 1) || !next.space) return false;
+    if (next.type === 'keyword' && !CONDITION_KEYWORDS.has(next.text)) return false;
+    if (next.type === 'op' && !CONDITION_OPERATORS.has(next.text)) return false;
+    // `requires - 1` is a subtraction.
+    if (is(i + 1, '-', '&') && (isLineEnd(i + 2) || tokens[i + 2].space)) return false;
+    contract = { at: i, start: tokens[i].start, word, method, depth: frames.length, parens: parens.length, indexed: indexed.length };
+    return true;
+  }
+
+  /** Whether the condition ends at the new line `i`: not after an operator, not in brackets or a block. */
+  function closesContract(i) {
+    if (frames.length > contract.depth || parens.length > contract.parens || indexed.length > contract.indexed) return false;
+    return tokens[i - 1].type !== 'op' || CLOSING.has(tokens[i - 1].text);
+  }
+
+  /** `old(...)` and `result` in `ensures`. */
+  function contractName(i) {
+    if (contract?.word !== 'ensures') return false;
+    const called = is(i + 1, '(') && !tokens[i + 1].space;
+    const { text } = tokens[i];
+    if (text === 'old' && called) {
+      tokenRefs[i] = { kind: 'old' };
+      return true;
+    }
+    // A parameter of a block in the condition can have the same name.
+    if (text !== 'result' || called || lookup(text)?.start > contract.start) return false;
+    tokenRefs[i] = { kind: 'result', of: contract.method };
+    return true;
+  }
+
   function name(i) {
     const { text } = tokens[i];
     const frame = top();
@@ -576,7 +633,7 @@ function pass(text, tokens, fields) {
       return;
     }
     if (text === 'stub' && (startsStatement(i) || is(i - 1, '=')) && openStub(i)) return;
-    if (startsStatement(i) && testWord(i)) return;
+    if (startsStatement(i) && (testWord(i) || openContract(i))) return;
     if (startsDeclaration(i)) {
       if (TYPE_WORDS.has(text) && isConst(i + 1)) return openType(text, i + 1);
       if (text === 'decorator' && isName(i + 1)) return openMethod(i, 'decorator');
@@ -627,6 +684,7 @@ function pass(text, tokens, fields) {
       // `f(name:)` is the same as `f(name: name)`.
       if (!is(i + 2, ',', ')') && !isLineEnd(i + 2)) return;
     }
+    if (contractName(i)) return;
     if (is(i - 1, '@') && !tokens[i].space) return refer(i, 'decorator');
     if (tokens[i + 1]?.type === 'string' && !tokens[i + 1].space) return refer(i, 'macro');
     const called = is(i + 1, '(') && !tokens[i + 1].space;
@@ -640,6 +698,7 @@ function pass(text, tokens, fields) {
     const token = tokens[i];
     if (splice && i > splice.end) splice = undefined;
     if (token.type === 'newline') {
+      if (contract && closesContract(i)) contract = undefined;
       if (top().oneLine && parens.length === 0) frames.pop();
       lineStart = token.end;
       continue;
@@ -653,6 +712,7 @@ function pass(text, tokens, fields) {
         while (frames.length > 1 && top().indent >= lineIndent) frames.pop();
         parens.length = 0;
         indexed.length = 0;
+        contract = undefined;
       }
     }
     if (marks.has(i)) marks.get(i)();
@@ -680,7 +740,7 @@ function pass(text, tokens, fields) {
       return end > 0 && isLineEnd(end + 1) ? { literal: 'Array' } : undefined;
     }
     for (;;) {
-      if (!isName(i) && !isConst(i) && !is(i, 'self')) return undefined;
+      if (!isName(i) && !isConst(i) && !is(i, 'self', 'super')) return undefined;
       let last = i;
       if (is(i + 1, '(') && !tokens[i + 1].space) last = closing(i + 1);
       if (last < 0) return undefined;

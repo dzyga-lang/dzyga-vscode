@@ -100,6 +100,8 @@ class Project {
         return this.bare(ref, seen);
       case 'member':
         return this.member(ref, seen);
+      case 'super':
+        return this.inParents(ref);
       case 'named':
         return this.argument(ref, seen);
       case 'field':
@@ -135,6 +137,8 @@ class Project {
     const name = methodName(ref.name);
     const inTests = this.inGroup(ref.group, name);
     if (inTests.length) return inTests;
+    // `new` creates an object of this class, not of the one around it.
+    if (name === 'new' && ref.path) return this.membersOf({ name: ref.path, path: '' }, name, ref.file);
     for (let outer = ref.path; outer; outer = outer.split('::').slice(0, -1).join('::')) {
       const found = this.membersOf({ name: outer, path: '' }, name, ref.file);
       if (found.length) return found;
@@ -216,11 +220,39 @@ class Project {
     const { callee } = ref;
     if (!callee) return [];
     if (this.builds(callee)) return this.membersOf(callee.of, ref.name, ref.file).filter((d) => d.kind === 'field');
-    const name = callee.kind === 'bare' && callee.name === 'new' ? { name: callee.path, path: '' } : null;
-    const created = name ?? (callee.kind === 'member' && [...CREATORS, 'with'].includes(callee.name)
-      && callee.receiver && this.typeOf(callee.receiver, seen));
-    if (created) return this.membersOf(created, ref.name, created.file ?? ref.file).filter((d) => d.kind === 'field');
+    const method = methodName(callee.name ?? '');
+    if (callee.path && (isNew(callee) || (callee.kind === 'bare' && method === 'new'))) {
+      return this.argumentsOfNew({ name: callee.path, path: '' }, ref.name, ref.file, isNew(callee));
+    }
+    const type = callee.kind === 'member' && [...CREATORS, 'with'].includes(method)
+      && callee.receiver && this.typeOf(callee.receiver, seen);
+    if (type && method === 'with') return this.membersOf(type, ref.name, type.file ?? ref.file).filter((d) => d.kind === 'field');
+    if (type) return this.argumentsOfNew(type, ref.name, type.file ?? ref.file);
     return this.resolve(callee, seen).flatMap((d) => d.params ?? []).filter((d) => d.name === ref.name);
+  }
+
+  /**
+   * What `User.new` takes: parameters of the closest `def self.new` and fields of the classes below
+   * it. `super` in an own `new` takes the fields of this class and what `new` of the parent takes.
+   */
+  argumentsOfNew(type, name, file, isSuper = false, seen = new Set()) {
+    const types = this.constants(type.name, type.path, file).filter((d) => TYPES.has(d.kind) && !seen.has(d));
+    return unique(types.flatMap((t) => {
+      seen.add(t);
+      const inType = (found) => nearest(found.filter((d) => d.owner === t.fullName && !d.fullName), t.file);
+      const own = isSuper || t.kind !== 'class' ? [] : inType(this.named('new').filter((d) => d.static));
+      if (own.length) return own.flatMap((d) => d.params).filter((d) => d.name === name);
+      const fields = [...inType(this.named(name)), ...this.made(t, name)].filter((d) => d.kind === 'field');
+      if (fields.length) return fields;
+      return t.parents.flatMap((parent) => this.argumentsOfNew({ name: parent, path: t.owner }, name, t.file, false, seen));
+    }));
+  }
+
+  /** The method that `super` calls. */
+  inParents(ref) {
+    const types = this.constants(ref.path, '', ref.file).filter((d) => TYPES.has(d.kind));
+    const found = types.flatMap((t) => t.parents.flatMap((name) => this.membersOf({ name, path: t.owner }, ref.name, t.file)));
+    return unique(found.filter((d) => d.kind !== 'method' || Boolean(d.static) === ref.static));
   }
 
   /** `audited :theme` creates `theme`: its declaration is the symbol in the call. */
@@ -270,11 +302,13 @@ class Project {
       const [decl] = this.constants(ref.name, ref.path, ref.file);
       if (decl?.kind !== 'constant') return { name: ref.name, path: ref.path, file: ref.file };
     }
-    if (ref.kind === 'member' && CREATORS.has(ref.name) && ref.receiver?.kind === 'const') {
+    if (ref.kind === 'result') return ref.of?.type && { ...ref.of.type, file: ref.of.file };
+    if (isNew(ref)) return { name: ref.path, path: '' };
+    if (ref.kind === 'member' && CREATORS.has(methodName(ref.name)) && ref.receiver?.kind === 'const') {
       return this.typeOf(ref.receiver, seen);
     }
     if (this.builds(ref)) return ref.name === 'build' ? { ...ref.of, file: ref.file } : { name: 'Array', path: '' };
-    if (ref.kind === 'bare' && ref.name === 'new' && ref.path) return { name: ref.path, path: '' };
+    if (ref.kind === 'bare' && methodName(ref.name) === 'new' && ref.path) return { name: ref.path, path: '' };
     const [decl, ...others] = preferred(ref, this.resolve(ref, seen));
     if (!decl || others.length) return undefined;
     if (decl.type) return { ...decl.type, file: decl.file };
@@ -297,10 +331,15 @@ function preferred(ref, decls) {
   };
   const field = (d) => d.kind === 'field';
   if (ref.kind === 'bare') return pick(field) ?? pick((d) => !d.setter) ?? decls;
-  if (ref.kind === 'member') {
+  if (ref.kind === 'member' || ref.kind === 'super') {
     return pick((d) => !field(d) && Boolean(d.setter) === Boolean(ref.write)) ?? pick(field) ?? decls;
   }
   return decls;
+}
+
+/** `super` in `def self.new` creates the object. */
+function isNew(ref) {
+  return ref.kind === 'super' && ref.static && ref.name === 'new';
 }
 
 /** `create!` calls `create`: the compiler provides the variant with `!`. */

@@ -356,7 +356,7 @@
     },
     "ensures": {
       "begin": "^[ \\t]*(ensures)(?=[ \\t]+[^ \\t=:.,])",
-      "end": "$",
+      "end": "(?=#)|(?<![-+*/%&|^<>=(,\\[{\\n])$",
       "beginCaptures": {
         "1": {
           "name": "keyword.other.contract.dzyga"

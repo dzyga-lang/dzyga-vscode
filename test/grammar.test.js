@@ -69,6 +69,35 @@ function ordinary(source, word) {
   assert.match(token?.scopes.at(-1) ?? '', /^(variable|entity\.name\.function)/, `\`${word}\` in \`${source}\``);
 }
 
+test('contracts', () => {
+  const word = 'keyword.other.contract';
+  check('    requires sum > 0', ['requires', word], ['sum', 'variable.other'], ['0', 'constant.numeric']);
+  check('  invariant balance >= 0', ['invariant', word], ['balance', 'variable.other']);
+  check('    ensures  balance == old(balance) - sum', ['ensures', word], ['old', word], ['balance', 'variable.other']);
+  check('ensures items.all? { |i| i <= old(limit) }', ['i', 'variable.parameter'], ['old', word], ['limit', 'variable.other']);
+  // The condition continues after an operator and ends with its line.
+  check('ensures n > 0 &&\n  result > old(n)\nresult = old(1)', ['result', 'variable.language'], ['old', word],
+    ['result', 'variable.other'], ['old', 'entity.name.function']);
+  check('ensures n > 0 # a &&\nresult', [' a &&', 'comment'], ['result', 'variable.other']);
+  for (const name of ['requires', 'ensures', 'invariant']) {
+    ordinary(`${name} = 1`, name);
+    ordinary(`${name}(1)`, name);
+    ordinary(`${name}.size`, name);
+    ordinary(`x.${name}`, name);
+    ordinary(`def ${name}(x : Int)`, name);
+  }
+  for (const name of ['old', 'result']) {
+    ordinary(`requires ${name}(1)`, name);
+    ordinary(`ensures x.${name}`, name);
+  }
+});
+
+test('own new', () => {
+  check('  def self.new(name : String) : User', ['def', 'storage.type'], ['self', 'variable.language'], ['new', 'entity.name.function']);
+  check('    user = super(name: name.strip)', ['super', 'variable.language'], ['name', 'variable.parameter'], ['name', 'variable.other']);
+  check('    new("Guest", password: "")', ['new', 'entity.name.function'], ['password', 'variable.parameter']);
+});
+
 test('debugger', () => {
   check('debugger', ['debugger', 'support.function.builtin']);
   check('  debugger if price > 100', ['debugger', 'support.function.builtin'], ['if', 'keyword.control']);
