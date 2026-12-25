@@ -668,6 +668,11 @@ test('environments', () => {
   assert.equal(open(sources).definition, 'shop/Spinfile:3:4');
   const places = 'shop/lib/app.dzg:3:14 shop/lib/app.dzg:7:25 shop/lib/app.dzg:8:12 shop/lib/app.dzg:10:5 shop/Spinfile:3:4';
   assert.deepEqual(open(sources).references.split(' ').sort(), places.split(' ').sort());
+  // The same from the list itself.
+  const list = { ...sources, 'shop/Spinfile': sources['shop/Spinfile'].replace(':staging', ':‹staging') };
+  list['shop/lib/app.dzg'] = sources['shop/lib/app.dzg'].replace('‹', '');
+  assert.equal(open(list).definition, 'shop/Spinfile:3:4');
+  assert.deepEqual(open(list).references.split(' ').sort(), places.split(' ').sort());
   // Without a list they are built in, a variant with this name is something else.
   const enumeration = 'enum Place\n  test\nend\n';
   assert.equal(open(`${enumeration}puts Dzyga.env == :‹test`).definition, '');
