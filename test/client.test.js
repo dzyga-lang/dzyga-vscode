@@ -68,6 +68,17 @@ test('a server that always ends', { skip: process.platform === 'win32', timeout:
   await state.client.stop();
 });
 
+test('a server that is busy', { timeout: 60_000 }, async (t) => {
+  if (!(await hasServer(dzyga))) return t.skip(`no \`dzyga lsp\` in ${dzyga}`);
+  const { client } = connect(dzyga);
+  client.open('untitled:a', 1, 'macro forever\n  loop { }\nend\nforever\n');
+  await client.start();
+  const start = Date.now();
+  assert.deepEqual(await client.definition('untitled:a', { line: 3, character: 0 }), []);
+  assert.ok(Date.now() - start < 4000);
+  await client.stop();
+});
+
 test('a command that cannot be started', async () => {
   const state = connect(path.join(temp, 'nothing'));
   assert.equal(await state.client.start(), false);

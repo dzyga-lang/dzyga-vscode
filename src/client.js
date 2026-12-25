@@ -3,6 +3,8 @@ const { execFile, spawn } = require('node:child_process');
 /** After this many ends in a row the server is not started again. */
 const MAX_ENDS = 5;
 const SOON = 60_000;
+/** A slow macro must not hold go to definition and the start of a program. */
+const LIMIT = 2000;
 
 /** Whether this `dzyga` has the language server. Older versions have the same version number. */
 function hasServer(command) {
@@ -42,8 +44,8 @@ class Reader {
  */
 class Client {
   /** `onProblems(uri, diagnostics)` is called for one file, `onEnd()` when nothing is known. */
-  constructor({ command, cwd, onProblems, onEnd }) {
-    Object.assign(this, { command, cwd, onProblems, onEnd });
+  constructor({ command, cwd, onProblems, onEnd, limit = LIMIT }) {
+    Object.assign(this, { command, cwd, onProblems, onEnd, limit });
     this.documents = new Map();
     this.waiting = new Map();
     this.ends = [];
@@ -108,12 +110,16 @@ class Client {
     this.server?.stdin.write(`Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`);
   }
 
-  /** The result, or `null` if there is an error or no server. */
-  send(method, params) {
+  /** The result, or `null` if there is an error, no server, or no answer in `limit` milliseconds. */
+  send(method, params, limit) {
     if (!this.server) return Promise.resolve(null);
     const id = ++this.lastId;
     return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
+      const timer = limit && setTimeout(() => this.receive({ id }), limit);
+      this.waiting.set(id, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
       this.write({ id, method, params });
     });
   }
@@ -149,7 +155,7 @@ class Client {
 
   async ask(method, uri, position) {
     if (!this.isReady || !this.documents.has(uri)) return null;
-    return this.send(method, { textDocument: { uri }, position });
+    return this.send(method, { textDocument: { uri }, position }, this.limit);
   }
 
   /** Places `{ uri, range }`. */
@@ -167,7 +173,7 @@ class Client {
     if (!server) return;
     const end = new Promise((resolve) => server.once('exit', resolve));
     const timer = setTimeout(() => server.kill(), 1000);
-    if (this.isReady) await this.send('shutdown');
+    if (this.isReady) await this.send('shutdown', undefined, 1000);
     this.notify('exit');
     server.stdin.end();
     await end;
