@@ -1,7 +1,7 @@
 {
   "name": "dzyga",
   "displayName": "Dzyga",
-  "description": "Dzyga language: highlighting, go to definition, find references, snippets and running programs",
+  "description": "Dzyga language: highlighting, errors while typing, go to definition, find references, snippets and running programs",
   "version": "0.1.0",
   "publisher": "dzyga-lang",
   "private": true,
@@ -20,14 +20,14 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In an untrusted folder everything works except running programs.",
+      "description": "In an untrusted folder everything works except running programs and the language server (errors while typing, hover): it runs macros of the program.",
       "restrictedConfigurations": [
         "dzyga.path"
       ]
     },
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "Running programs works only for files on disk."
+      "description": "Running programs and the language server work only for files on disk."
     }
   },
   "contributes": {

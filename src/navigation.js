@@ -6,7 +6,7 @@ const FILES = '**/{*.dzg,Spinfile}';
 const IGNORED = '**/{node_modules,target,.git}/**';
 
 /** Go to definition (F12), find references (Shift+F12) and project symbols (Cmd+T). */
-function registerNavigation(context) {
+function registerNavigation(context, server) {
   const files = new ProjectFiles();
   const watcher = vscode.workspace.createFileSystemWatcher(FILES);
   context.subscriptions.push(
@@ -20,6 +20,9 @@ function registerNavigation(context) {
 
     vscode.languages.registerDefinitionProvider('dzyga', {
       provideDefinition: async (document, position) => {
+        // The server knows the types. It gives nothing if it is not sure.
+        const known = await server.definition(document, position);
+        if (known.length) return known;
         const project = await files.load(document);
         return files.locations(project.definitions(document.uri.toString(), document.offsetAt(position)));
       },

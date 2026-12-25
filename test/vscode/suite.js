@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const vscode = require('vscode');
+const { hasServer } = require('../../src/client');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -25,6 +26,30 @@ async function problems(name) {
   return vscode.languages.getDiagnostics(uri)
     .map((d) => `${vscode.DiagnosticSeverity[d.severity]} ${d.range.start.line + 1}:${d.range.start.character + 1} ${d.message}`)
     .sort();
+}
+
+/** Everything here is text that was never saved. */
+async function checkServer() {
+  const text = 'class User\n  # A name.\n  name : String\nend\nclass Shop\n  name : String\nend\n'
+    + 'users = [User.new(name: "a")]\nusers.each { |n| puts n.name }\nx : Int = 1.5\n';
+  const { uri } = await vscode.workspace.openTextDocument({ language: 'dzyga', content: text });
+  const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+  const errors = () => vscode.languages.getDiagnostics(uri).map((d) => `${d.source} ${d.range.start.line + 1} ${d.message}`);
+  await wait(2000);
+  assert.equal(errors().length, 1);
+  assert.match(errors()[0], /^dzyga 10 expected `Int`/);
+
+  // Only the field of `User`, and by the text there would be two.
+  const name = new vscode.Position(8, 24);
+  const places = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, name);
+  assert.deepEqual(places.map((l) => l.range.start.line + 1), [3]);
+  const [hover] = await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, name);
+  assert.equal(hover.contents[0].value, '```dzyga\nUser.name : String\n```\n\nA name.');
+
+  const { range } = editor.document.lineAt(9);
+  await editor.edit((edit) => edit.replace(range, 'x : Int = 1'));
+  await wait(1000);
+  assert.deepEqual(errors(), []);
 }
 
 exports.run = async () => {
@@ -96,5 +121,9 @@ exports.run = async () => {
     await wait(200);
   }
   assert.equal(stubEditor.document.getText(), 'sent = stub Http.now : Int\n  5\nend');
+  const command = vscode.workspace.getConfiguration('dzyga').get('path');
+  const isNew = await hasServer(command);
+  console.log(isNew ? 'with the server' : 'without the server');
+  if (isNew) await checkServer();
   console.log('the check in VS Code passed');
 };
