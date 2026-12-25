@@ -21,6 +21,9 @@ const KINDS = {
   constant: Kind.Constant,
   field: Kind.Field,
   variant: Kind.EnumMember,
+  let: Kind.Variable,
+  matcher: Kind.Function,
+  shared_examples: Kind.Function,
 };
 
 module.exports = { KINDS };

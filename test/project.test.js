@@ -168,23 +168,253 @@ test('x = x.next does not loop', () => {
 
 test('unfinished text', () => {
   assert.equal(open('def a(x : Int)\n  if x\n\ndef b(y : Int)\n  ‹y\nend').definition, '4:7');
-  const text = 'class A(\n def f("#{ if |x -> { in :a, "" """ rescue e } ]) = :: . @ def self. ->( for in';
+  const text = 'class A(\n def f("#{ if |x -> { in :a, "" """ rescue e } ]) = :: . @ def self. ->( for in\n' +
+    'macro m(\nquote\ndef $("#{\n$(\ndef $a=(\nx = stub A.b(\nmatcher m(\nfactory A do\ntrait :x do\nbuild(A, :x, ' +
+    '\ndescribe "a", [ do\nit_behaves_like "a\nit_behaves_like "b" do\nlet\nshould a(\nsent.calls[0].a ] ]';
   for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(i));
   for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(0, i));
+});
+
+/** Moves the cursor: `‹` before the given place, for example `at(source, 'acc', 2)` for the second `acc`. */
+function at(source, name, count = 1) {
+  let offset = -1;
+  for (let i = 0; i < count; i++) offset = source.indexOf(name, offset + 1);
+  assert.ok(offset >= 0, name);
+  return open(source.slice(0, offset) + '‹' + source.slice(offset));
+}
+
+test('stub: params, variables around and calls', () => {
+  const source = [
+    'module Http',
+    '  def get(url : String) : String',
+    '  end',
+    'end',
+    'test "a" do',
+    '  text = "b"',
+    '  sent = stub Http.get(url : String) : String',
+    '    text + url',
+    '  end',
+    '  puts sent.calls[0].url',
+    '  puts text',
+    'end',
+  ].join('\n');
+  assert.equal(at(source, 'get', 2).definition, '2:7');
+  assert.equal(at(source, 'url', 2).references, '7:24 8:12 10:22');
+  assert.equal(at(source, 'text', 2).references, '6:3 8:5 11:8');
+  assert.equal(at(source, 'sent', 2).definition, '7:3');
+  assert.equal(open('def stub(x : Int)\nend\n‹stub(5)').definition, '1:5');
+});
+
+test('matcher and should', () => {
+  const source = 'matcher have(sum : Int)\n  match do |acc|\n    acc.total == sum\n  end\nend\ndescribe "a" do\n  should have(sum: 5)\nend\n';
+  assert.equal(at(source, 'have', 2).definition, '1:9');
+  assert.equal(at(source, 'have').references, '1:9 7:10');
+  assert.equal(at(source, 'sum').references, '1:14 3:18 7:15');
+  assert.equal(open(`${source}‹have(5)`).definition, '');
+  assert.equal(open({ 'm.dzg': 'matcher ok\nend', 'a.dzg': 'describe "a" do\n  should ‹ok\nend' }).definition, 'm.dzg:1:9');
+  for (const word of ['matcher', 'should', 'factory']) {
+    assert.equal(open(`def ${word}(x : Int)\nend\n‹${word}(5)`).definition, '1:5');
+  }
+});
+
+test('let of groups', () => {
+  const source = [
+    'acc = 0',
+    'describe "a" do',
+    '  before do',
+    '    puts acc',
+    '  end',
+    '  let acc = 1',
+    '  context "b" do',
+    '    let acc = 2',
+    '    it "c" do',
+    '      puts acc',
+    '    end',
+    '  end',
+    '  it "d" do',
+    '    puts acc',
+    '  end',
+    'end',
+    'puts acc',
+  ].join('\n');
+  assert.equal(at(source, 'acc', 2).references, '4:10 6:7 14:10');
+  assert.equal(at(source, 'acc', 5).references, '8:9 10:12');
+  assert.equal(at(source, 'acc', 7).references, '1:1 17:6');
+});
+
+test('a test does not see variables of the file', () => {
+  assert.equal(open('x = 1\ntest "a", tags: [:db] do\n  puts ‹x\nend').definition, '');
+});
+
+test('let, methods and macros of a mixin in a group', () => {
+  const source = [
+    'class Account',
+    '  total : Int',
+    'end',
+    'class Other',
+    '  total : Int',
+    'end',
+    'mixin Helpers',
+    '  let acc = Account.new(total: 1)',
+    '  def pay',
+    '    acc.total',
+    '  end',
+    '  macro it_adds(sum)',
+    '    quote',
+    '      it "adds #{$sum}" do',
+    '        assert acc.total == $sum',
+    '      end',
+    '    end',
+    '  end',
+    'end',
+    'describe Account do',
+    '  include Helpers',
+    '  let subject = acc',
+    '  it_adds 5',
+    '  context "b" do',
+    '    it "a" do',
+    '      pay',
+    '      subject.total',
+    '    end',
+    '  end',
+    'end',
+  ].join('\n');
+  assert.equal(at(source, 'acc').references, '8:7 10:5 15:16 22:17');
+  assert.equal(at(source, 'total', 6).definition, '2:3');
+  assert.equal(at(source, 'pay', 2).definition, '9:7');
+  assert.equal(at(source, 'it_adds', 2).definition, '12:9');
+  assert.equal(at(source, 'sum', 3).definition, '12:17');
+});
+
+test('mixin from test_setup', () => {
+  const setup = 'test_setup do\n  include Helpers, tag: :api\nend';
+  const mixin = 'mixin Helpers\n  def login\n  end\nend';
+  const files = { 'setup.dzg': setup, 'mixin.dzg': mixin };
+  assert.equal(open({ ...files, 'a.dzg': 'test "a", tags: [:api] do\n  ‹login\nend' }).definition, 'mixin.dzg:2:7');
+  assert.equal(open({ ...files, 'a.dzg': '‹login' }).definition, '');
+});
+
+test('shared_examples', () => {
+  const source = [
+    'shared_examples "an account" do',
+    '  it "a" do',
+    '    puts subject, size',
+    '  end',
+    'end',
+    'describe "b" do',
+    '  let subject = 1',
+    '  it_behaves_like "an account"',
+    '  it_behaves_like "an account" do',
+    '    let size = 2',
+    '  end',
+    'end',
+  ].join('\n');
+  assert.equal(at(source, 'an account', 2).definition, '1:18');
+  assert.equal(at(source, 'an account').references, '1:18 8:20 9:20');
+  assert.equal(at(source, 'subject').definition, '7:7');
+  assert.equal(at(source, 'size').definition, '10:9');
+});
+
+test('factories', () => {
+  const source = [
+    'class User',
+    '  name : String',
+    '  role : Symbol = :admin',
+    'end',
+    'class Order',
+    '  name : String',
+    'end',
+    'factory Order do',
+    '  name = "b"',
+    '  trait :admin do',
+    '    name = "c"',
+    '  end',
+    'end',
+    'factory User do',
+    '  name = "a"',
+    '  trait :admin do',
+    '    role = :admin',
+    '  end',
+    'end',
+    'test "a" do',
+    '  user = build(User, :admin, name: "d")',
+    '  puts user.name',
+    '  puts build(Order).name',
+    '  puts build_list(User, 2, :admin, role: :admin)',
+    '  puts user.role == :admin',
+    'end',
+  ].join('\n');
+  assert.equal(at(source, 'name').references, '2:3 15:3 21:30 22:13');
+  assert.equal(at(source, 'name', 2).references, '6:3 9:3 11:5 23:21');
+  assert.equal(at(source, 'role').references, '3:3 17:5 24:36 25:13');
+  assert.equal(at(source, 'admin', 3).references, '16:10 21:23 24:29');
+  // Values of the field are plain symbols.
+  for (const plain of [1, 4, 7, 8]) assert.equal(at(source, 'admin', plain).definition, '', `admin ${plain}`);
+});
+
+test('own function build goes first', () => {
+  const source = 'class User\n  name : String\nend\ndef build(type : Int, name : Int)\nend\n';
+  assert.equal(open(`${source}build(User, ‹name: 1)`).definition, '4:23');
+});
+
+test('names in macros', () => {
+  const source = [
+    'macro audited(name, type)',
+    '  field = name.value',
+    '  quote',
+    '    private $(field) : $type',
+    '    def $("#{field}=")(value : $type)',
+    '      puts "#{$field} #{value} #{status}"',
+    '      $(field) = value',
+    '    end',
+    '    def $name',
+    '    end',
+    '    name = $name',
+    '    puts name',
+    '  end',
+    'end',
+    'class Order',
+    '  status : Symbol',
+    '  audited :theme, String',
+    'end',
+  ].join('\n');
+  assert.equal(at(source, 'field').references, '2:3 4:15 5:14 6:16 7:9');
+  assert.equal(at(source, 'type').references, '1:21 4:25 5:33');
+  assert.equal(at(source, 'value :').references, '5:24 6:25 7:18');
+  assert.equal(at(source, 'status').definition, '16:3');
+  // A variable of the `quote` is not the parameter of the macro.
+  assert.equal(at(source, 'name').references, '1:15 2:11 9:10 11:13');
+  assert.equal(at(source, 'name', 6).definition, '11:5');
+});
+
+test('macros that call each other do not loop', () => {
+  const mixin = (name, macro, other) => `mixin ${name}\n  macro ${macro}\n    quote\n      ${other}\n    end\n  end\nend\n`;
+  assert.equal(open(`${mixin('A', 'a', 'b')}${mixin('B', 'b', '‹a')}`).definition, '');
 });
 
 test('examples: every own name has a definition', { skip }, () => {
   const builtin = new Set([
     'raises', 'puts', 'panic', 'loop', 'around', 'end', 'new', 'gets', 'exit',
-    'test', 'describe', 'context', 'it', 'before', 'assert',
+    'it', 'before', 'assert',
+    'borrow', 'mut', 'forall', 'memoized', 'build', 'build_list', 'sequence',
+    'timeout', 'tag', 'tags', 'serial',
   ]);
+  const kinds = ['bare', 'named', 'symbol', 'decorator', 'field', 'trait', 'matcher', 'shared_examples'];
   // `level : Symbol` takes any symbol, it is not a variant and is not declared anywhere.
-  const symbols = { 'ruby_syntax.dzg': ['info', 'warn'] };
+  const symbols = {
+    'auditable.dzg': ['theme', 'size'],
+    'factories.dzg': ['guest', 'admin'],
+    'macros.dzg': ['draft', 'paid'],
+    'ruby_syntax.dzg': ['info', 'warn'],
+    'test_setup.dzg': ['db', 'slow'],
+  };
+  // `Log.warn("text", size: 5)` takes any names.
+  const isLogValue = (ref) => ref.kind === 'named' && ref.callee?.receiver?.name === 'Log';
   for (const file of fs.readdirSync(examples).filter((f) => f.endsWith('.dzg'))) {
     const project = new Project();
     project.set(file, fs.readFileSync(path.join(examples, file), 'utf8'));
     const lost = project.files.get(file).refs
-      .filter((ref) => ['bare', 'named', 'symbol', 'decorator'].includes(ref.kind) && !builtin.has(ref.name))
+      .filter((ref) => kinds.includes(ref.kind) && !builtin.has(ref.name) && !isLogValue(ref))
       .filter((ref) => !(ref.kind === 'symbol' && symbols[file]?.includes(ref.name)))
       .filter((ref) => project.resolve(ref).length === 0)
       .map((ref) => ref.name);

@@ -11,6 +11,8 @@ const MODIFIERS = new Set(
 );
 const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=', '<<=', '>>=', '&=', '|=', '^=']);
 const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[']);
+const GROUPS = new Set(['describe', 'context', 'test', 'shared_examples']);
+const BUILDERS = new Set(['build', 'build_list']);
 
 /**
  * Declaration: `{ name, kind, start, end, owner, fullName, params, parents, type, value }`.
@@ -22,28 +24,41 @@ const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[
  * - `member`: a name after a dot, `receiver` is on the left;
  * - `const`: a class, module or constant, the full name is in `name`;
  * - `named`: an argument name, the function is in `callee`;
+ * - `field`: a field in a `factory`, `trait`: a trait in `build(User, :admin)`, the type is in `of`;
+ * - `matcher`: a name after `should`;
+ * - `shared_examples`: the text after `it_behaves_like`;
  * - `symbol`, `decorator`, `macro`, `self`.
+ *
+ * Uses in tests have `group`, uses in a `quote` have `macro`: they also see names from there.
+ *
+ * Group of tests: `{ outer, mixins, shared, setup }`. `shared` is the declaration of
+ * `shared_examples`, `setup` is true for `test_setup`.
  */
 function analyze(text) {
   const tokens = tokenize(text);
   // A field may be declared below a method, so we collect the fields first.
-  const { decls } = pass(tokens, new Set());
+  const { decls } = pass(text, tokens, new Set());
   const fields = new Set(decls.filter((d) => d.kind === 'field').map((d) => `${d.owner}.${d.name}`));
-  return pass(tokens, fields);
+  return pass(text, tokens, fields);
 }
 
-function pass(tokens, fields) {
+function pass(text, tokens, fields) {
   let lineIndent = 0;
   let lineStart = 0;
   const decls = [];
   const refs = [];
+  const groups = [];
   const frames = [newFrame('file', { barrier: true })];
   const marks = new Map(); // Token number → what is declared here.
   const parens = [];
+  const indexed = []; // What stands before each open `[`.
   const assigned = [];
   const tokenRefs = new Array(tokens.length);
 
+  let splice; // `$name` or `$(...)` that we are in: `{ end, depth }`.
+
   const top = () => frames.at(-1);
+  const group = () => frames.findLast((f) => f.group)?.group;
   const path = () => frames.findLast((f) => f.type)?.type ?? '';
   const is = (i, ...texts) => ['op', 'keyword'].includes(tokens[i]?.type) && texts.includes(tokens[i].text);
   const isName = (i) => tokens[i]?.type === 'name';
@@ -57,6 +72,7 @@ function pass(tokens, fields) {
     while (isName(i - 1) && MODIFIERS.has(tokens[i - 1].text)) i--;
     return startsStatement(i);
   };
+  const isInsertion = (i) => is(i, '$') && tokens[i + 1] && !tokens[i + 1].space && (isName(i + 1) || is(i + 1, '('));
 
   function newFrame(kind, extra) {
     return { kind, close: 'end', indent: lineIndent, params: new Map(), vars: new Map(), ...extra };
@@ -87,7 +103,10 @@ function pass(tokens, fields) {
   }
 
   function lookup(name) {
+    // Code in `$` belongs to the macro: it does not see names of the `quote`.
+    const quote = splice ? frames.findLastIndex((f, i) => f.kind === 'quote' && i < splice.depth) : -1;
     for (let i = frames.length - 1; i >= 0; i--) {
+      if (quote > 0 && i < splice.depth && i >= quote) continue;
       const found = frames[i].vars.get(name) ?? frames[i].params.get(name);
       if (found || frames[i].barrier) return found;
     }
@@ -96,6 +115,10 @@ function pass(tokens, fields) {
   function refer(i, kind, extra) {
     const token = tokens[i];
     const ref = { name: token.text, kind, start: token.start, end: token.end, path: path(), ...extra };
+    const tests = group();
+    const macro = frames.some((f) => f.kind === 'quote') && frames.findLast((f) => f.macro)?.macro;
+    if (tests) ref.group = tests;
+    if (macro && !splice) ref.macro = macro;
     refs.push(ref);
     tokenRefs[i] = ref;
     return ref;
@@ -131,6 +154,132 @@ function pass(tokens, fields) {
       if (is(j, ')', ']', '}', '}#') && --depth === 0) return j;
     }
     return -1;
+  }
+
+  /** Number of the `do` that ends the statement, or -1. */
+  function blockOf(i) {
+    for (let j = i + 1; j < tokens.length; j++) {
+      if (is(j, 'do')) return j;
+      if (is(j, '(', '[', '{', '#{')) {
+        j = closing(j);
+        if (j < 0) return -1;
+      } else if (isLineEnd(j) && !is(j - 1, ',')) return -1;
+    }
+    return -1;
+  }
+
+  function newGroup(extra) {
+    const created = { outer: group(), mixins: [], ...extra };
+    groups.push(created);
+    return created;
+  }
+
+  /** The text of a string without `#{}`, for example the name in `shared_examples "list"`. */
+  function textOf(i) {
+    if (tokens[i]?.type !== 'string') return undefined;
+    const end = text.slice(tokens[i].end).search(/["\n]/);
+    const name = text.slice(tokens[i].end, tokens[i].end + end);
+    return end > 0 && text[tokens[i].end + end] === '"' && !name.includes('#{')
+      ? { name, start: tokens[i].end, end: tokens[i].end + end } : undefined;
+  }
+
+  /** Words of tests that are special only in their own place. Returns whether it was one of them. */
+  function testWord(i) {
+    const { text: word } = tokens[i];
+    const frame = top();
+    if (word === 'let' && isName(i + 1)) {
+      const mixin = frame.decl?.kind === 'mixin';
+      if (!mixin && !frame.group) return false;
+      marks.set(i + 1, () => {
+        // A group replaces `let` of the outer one, so this is always a new declaration.
+        const owner = mixin ? { owner: path() } : { group: frame.group };
+        const decl = declare(i + 1, 'let', { path: path(), type: typeAfter(i + 2), ...owner });
+        if (!decl.type && is(i + 2, '=')) assigned.push([decl, i + 3]);
+      });
+      return true;
+    }
+    if (word === 'should' && frame.group && isName(i + 1)) {
+      marks.set(i + 1, () => refer(i + 1, 'matcher'));
+      return true;
+    }
+    if (word === 'matcher' && isName(i + 1) && frame.kind === 'file') {
+      openMethod(i, 'matcher');
+      return true;
+    }
+    if (word === 'match' && frame.kind === 'matcher' && is(i + 1, 'do')) return true;
+    if (word === 'it_behaves_like' && frame.group && textOf(i + 1)) {
+      const block = blockOf(i);
+      const inserted = block < 0 ? frame.group : newGroup();
+      if (block > 0) tokens[block].opens = { barrier: true, group: inserted };
+      marks.set(i + 1, () => refer(i + 1, 'shared_examples', { ...textOf(i + 1), inserted }));
+      return true;
+    }
+    if (word === 'trait' && frame.kind === 'factory' && tokens[i + 1]?.type === 'symbol' && is(i + 2, 'do')) {
+      const { of } = frame;
+      marks.set(i + 1, () => {
+        const { text: symbol, start } = tokens[i + 1];
+        declare(i + 1, 'trait', { name: symbol.slice(1), start: start + 1, of });
+      });
+      tokens[i + 2].opens = { kind: 'factory', of };
+      return true;
+    }
+    if (word === 'factory' && isConst(i + 1) && is(lastConst(i + 1) + 1, 'do')) {
+      const of = { name: constName(i + 1), path: path() };
+      tokens[lastConst(i + 1) + 1].opens = { kind: 'factory', barrier: true, of };
+      return true;
+    }
+    if (word === 'test_setup' && is(i + 1, 'do')) {
+      tokens[i + 1].opens = { barrier: true, group: newGroup({ setup: true }) };
+      return true;
+    }
+    if (GROUPS.has(word) && (tokens[i + 1]?.type === 'string' || isConst(i + 1))) {
+      const block = blockOf(i);
+      if (block < 0) return false;
+      const created = newGroup();
+      // `def` does not see variables of the file, and tests do not see them either.
+      tokens[block].opens = { barrier: true, group: created };
+      if (word === 'shared_examples' && textOf(i + 1)) {
+        marks.set(i + 1, () => {
+          created.shared = declare(i + 1, 'shared_examples', { owner: '', path: '', ...textOf(i + 1) });
+        });
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** `stub Http.get(url : String) : String`, also after `=`. */
+  function openStub(i) {
+    const method = lastConst(i + 1) + 2;
+    if (!isConst(i + 1) || !is(method - 1, '.') || !isName(method)) return false;
+    const stub = { kind: 'stub', params: [] };
+    tokenRefs[i] = stub;
+    // The body sees variables of the test.
+    const frame = push('stub');
+    if (is(method + 1, '(')) markParams(method + 1, 'param', frame, stub);
+    return true;
+  }
+
+  /** `build(User, :admin, name: "Oleg")`: symbols are traits, named arguments are fields. */
+  function builder(i) {
+    if (!is(i + 1, '(') || tokens[i + 1].space || !isConst(i + 2)) return undefined;
+    const of = { name: constName(i + 2), path: path() };
+    const callee = { of };
+    const end = closing(i + 1);
+    let depth = 0;
+    for (let j = i + 1; j < end; j++) {
+      if (is(j, '(', '[', '{', '#{')) depth++;
+      if (is(j, ')', ']', '}', '}#')) depth--;
+      let before = j - 1;
+      while (isLineEnd(before)) before--;
+      if (depth === 1 && tokens[j].type === 'symbol' && is(before, ',')) {
+        marks.set(j, () => {
+          const { text: symbol, start } = tokens[j];
+          refer(j, 'trait', { name: symbol.slice(1), start: start + 1, of, callee: tokenRefs[i] });
+        });
+      }
+    }
+    return callee;
   }
 
   /** Marks the parameters between brackets. Returns the position after the closing one. */
@@ -183,6 +332,14 @@ function pass(tokens, fields) {
     const abstract = isName(i - 1) && tokens[i - 1].text === 'abstract';
     let at = i + 1;
     if (is(at, 'self') && is(at + 1, '.')) at += 2;
+    if (isInsertion(at)) {
+      // `def $("#{field}=")(value : $type)`: the name is known only after the macro has run.
+      let after = isName(at + 1) ? at + 2 : closing(at + 1) + 1;
+      const frame = push(kind, { barrier: true, oneLine: abstract });
+      if (after > 0 && is(after, '=') && is(after + 1, '(')) after++;
+      if (after > 0 && is(after, '(')) markParams(after, 'param', frame);
+      return;
+    }
     const operator = tokens[at]?.type === 'op' && OPERATOR_METHODS.has(tokens[at].text);
     if (!isName(at) && !isConst(at) && !operator) {
       push(kind, { barrier: true });
@@ -198,6 +355,7 @@ function pass(tokens, fields) {
         owner, path: owner, setter, params: [],
       });
       const frame = push(kind, { barrier: true, oneLine: abstract });
+      if (kind === 'macro') frame.macro = decl;
       if (is(after, '(')) after = markParams(after, 'param', frame, decl);
       decl.type = typeAfter(after);
     });
@@ -249,10 +407,11 @@ function pass(tokens, fields) {
       case 'module':
       case 'mixin':
         if (isConst(i + 1)) openType(text, i + 1);
+        else if (isInsertion(i + 1)) push(text, { barrier: true });
         return;
       case 'include':
         for (let j = i + 1; isConst(j); j = lastConst(j) + 2) {
-          frame.decl?.parents.push(constName(j));
+          (frame.decl?.parents ?? frame.group?.mixins)?.push(constName(j));
           if (!is(lastConst(j) + 1, ',')) break;
         }
         return;
@@ -265,8 +424,10 @@ function pass(tokens, fields) {
         return;
       case 'while':
       case 'begin':
-      case 'quote':
         push(text);
+        return;
+      case 'quote':
+        push(text, { barrier: true });
         return;
       case 'for': {
         const loop = push(text);
@@ -277,7 +438,7 @@ function pass(tokens, fields) {
       }
       case 'do':
         // The lambda `->(x) do` already has a place for its parameters.
-        markBlockParams(i + 1, tokens[i].lambda ? frame : push(text));
+        markBlockParams(i + 1, tokens[i].lambda ? frame : push(text, tokens[i].opens));
         return;
       case 'elsif':
       case 'else':
@@ -321,6 +482,14 @@ function pass(tokens, fields) {
       push('code', { close: '}#' });
     } else if (text === '}' || text === '}#') {
       close(text);
+    } else if (text === '$') {
+      if (!isInsertion(i)) return;
+      const end = isName(i + 1) ? i + 1 : closing(i + 1);
+      if (end > 0) splice ??= { end, depth: frames.length };
+    } else if (text === '[') {
+      indexed.push(i > 0 && !tokens[i].space ? tokenRefs[i - 1] : undefined);
+    } else if (text === ']') {
+      tokenRefs[i] = { kind: 'index', of: indexed.pop() };
     } else if (text === '(') {
       const glued = i > 0 && !tokens[i].space;
       parens.push(glued ? tokenRefs[i - 1] : undefined);
@@ -349,6 +518,8 @@ function pass(tokens, fields) {
       refer(i, 'member', { receiver: tokenRefs[i - 2], hasReceiver: true, write: is(i + 1, '=') });
       return;
     }
+    if (text === 'stub' && (startsStatement(i) || is(i - 1, '=')) && openStub(i)) return;
+    if (startsStatement(i) && testWord(i)) return;
     if (startsDeclaration(i)) {
       if (TYPE_WORDS.has(text) && isConst(i + 1)) return openType(text, i + 1);
       if (text === 'decorator' && isName(i + 1)) return openMethod(i, 'decorator');
@@ -366,10 +537,9 @@ function pass(tokens, fields) {
         });
         return;
       }
-      if (text === 'stub' && isConst(i + 1)) push('stub');
       // `on :test` in `config` is closed with `end`, although it has no `do`.
       if (text === 'on' && tokens[i + 1]?.type === 'symbol') push('on');
-      if (MODIFIERS.has(text) && (isName(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
+      if (MODIFIERS.has(text) && (isName(i + 1) || isInsertion(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
         return;
       }
       // `private` on its own line closes everything below it.
@@ -386,6 +556,10 @@ function pass(tokens, fields) {
         return;
       }
       if (text === 'let' && isName(i + 1) && assignment(i + 1)) return;
+      if (frame.kind === 'factory' && is(i + 1, '=')) {
+        refer(i, 'field', { of: frame.of, write: true });
+        return;
+      }
       if (assignment(i)) {
         marks.get(i)();
         return;
@@ -401,11 +575,12 @@ function pass(tokens, fields) {
     const called = is(i + 1, '(') && !tokens[i + 1].space;
     const target = called ? undefined : lookup(text);
     if (target) refer(i, 'local', { target, write: COMPOUND.has(tokens[i + 1]?.text) });
-    else refer(i, 'bare');
+    else refer(i, 'bare', BUILDERS.has(text) ? builder(i) : undefined);
   }
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
+    if (splice && i > splice.end) splice = undefined;
     if (token.type === 'newline') {
       if (top().oneLine && parens.length === 0) frames.pop();
       lineStart = token.end;
@@ -419,6 +594,7 @@ function pass(tokens, fields) {
       if (is(next, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro')) {
         while (frames.length > 1 && top().indent >= lineIndent) frames.pop();
         parens.length = 0;
+        indexed.length = 0;
       }
     }
     if (marks.has(i)) marks.get(i)();
@@ -433,11 +609,12 @@ function pass(tokens, fields) {
   }
 
   for (const [decl, start] of assigned) decl.value = valueOf(start);
-  return { decls, refs };
+  return { decls, refs, groups };
 
   /** What tells us the type of a value: `User.new(...)`, `"text"`, `[1, 2]`. */
   function valueOf(i) {
     if (is(i, 'try')) i++;
+    if (tokenRefs[i]?.kind === 'stub') return tokenRefs[i];
     const literal = { string: 'String', number: 'Number' }[tokens[i]?.type];
     if (literal && isLineEnd(i + 1)) return { literal };
     if (is(i, '[')) {

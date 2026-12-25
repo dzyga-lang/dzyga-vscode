@@ -16,6 +16,8 @@ test('lines that open a block', () => {
     'def add(a : Int) : Int', 'private def x', 'class Dog < Animal', 'error NoConnection', 'decorator logged',
     'single actor Metrics', 'if a', '  else', 'rescue e : Error', 'numbers.each do |n|', 'limit = ->(x : Int) do',
     'text = case status', 'in x if x < 10', 'x = if a', 'positive = ->(x : Int) {', 'items = [', 'in _ # the rest',
+    'stub Http.get(url : String) : String', '  sent = stub Shop::Http.get(url : String) : String', 'stub Clock.now : Int # fixed',
+    'matcher have_balance(amount : Int)', 'matcher be_empty',
   ]) assert.match(line, increase);
 });
 
@@ -23,6 +25,8 @@ test('lines that do not open a block', () => {
   for (const line of [
     'return 1 if n <= 1', 'x = f(1) rescue 0', 'size = if a then 1 else 2 end', 'in :ok then "yes"', '  error',
     'abstract def area : Int', 'puts "do"', 'numbers.each { |n| puts n }', 'end', '# def x', 'puts "[#{user.email}]"', 'puts "what do #{x}"', 'a = b', 'config = 1',
+    'stub(5)', 'stub = 5', 'x = stub', 'x = stub(5)', 'matcher(5)', 'matcher = 5', 'puts "stub Http.get"',
+    'stub Clock.now : Int 5 end',
   ]) assert.doesNotMatch(line, increase);
 });
 

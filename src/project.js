@@ -4,21 +4,30 @@
 const { analyze, TYPES } = require('./names');
 
 const CREATORS = new Set(['new', 'spawn']);
+// They have their own way to be called, a bare name does not find them.
+const NOT_BARE = new Set(['matcher', 'shared_examples']);
 
 class Project {
   files = new Map();
   /** Declarations by name. Collected again if the files have changed. */
   byName = null;
+  /** Uses by name, collected the same way. */
+  usesByName = null;
 
   set(file, text) {
     const found = analyze(text);
-    for (const item of [...found.decls, ...found.refs]) item.file = file;
+    for (const item of [...found.decls, ...found.refs, ...found.groups]) item.file = file;
     this.files.set(file, found);
-    this.byName = null;
+    this.changed();
   }
 
   delete(file) {
-    if (this.files.delete(file)) this.byName = null;
+    if (this.files.delete(file)) this.changed();
+  }
+
+  changed() {
+    this.byName = null;
+    this.usesByName = null;
   }
 
   /** Declarations for the name under the cursor. */
@@ -58,16 +67,13 @@ class Project {
   }
 
   named(name) {
-    if (!this.byName) {
-      this.byName = new Map();
-      for (const { decls } of this.files.values()) {
-        for (const decl of decls) {
-          if (!this.byName.has(decl.name)) this.byName.set(decl.name, []);
-          this.byName.get(decl.name).push(decl);
-        }
-      }
-    }
+    this.byName ??= index([...this.files.values()].flatMap(({ decls }) => decls));
     return this.byName.get(name) ?? [];
+  }
+
+  uses(name) {
+    this.usesByName ??= index([...this.files.values()].flatMap(({ refs }) => refs));
+    return this.usesByName.get(name) ?? [];
   }
 
   /** A field with its getter and setter, and parts of one module: for the search it is one name. */
@@ -87,11 +93,18 @@ class Project {
       case 'const':
         return this.constants(ref.name, ref.path, ref.file);
       case 'bare':
-        return this.bare(ref);
+        return this.bare(ref, seen);
       case 'member':
         return this.member(ref, seen);
       case 'named':
         return this.argument(ref, seen);
+      case 'field':
+        return this.membersOf(ref.of, ref.name, ref.file).filter((d) => d.kind === 'field');
+      case 'trait':
+        return this.trait(ref);
+      case 'matcher':
+      case 'shared_examples':
+        return nearest(this.named(ref.name).filter((d) => d.kind === ref.kind), ref.file);
       case 'symbol':
         return nearest(this.named(ref.name).filter((d) => d.kind === 'variant'), ref.file);
       case 'decorator':
@@ -114,26 +127,90 @@ class Project {
     return nearest(all.filter((d) => d.fullName.endsWith(`::${name}`)), file);
   }
 
-  bare(ref) {
+  bare(ref, seen = new Set()) {
     const name = methodName(ref.name);
+    const inTests = this.inGroup(ref.group, name);
+    if (inTests.length) return inTests;
     for (let outer = ref.path; outer; outer = outer.split('::').slice(0, -1).join('::')) {
       const found = this.membersOf({ name: outer, path: '' }, name, ref.file);
       if (found.length) return found;
     }
-    return nearest(this.named(name).filter((d) => d.owner === '' && !d.fullName), ref.file);
+    const inFile = nearest(
+      this.named(name).filter((d) => d.owner === '' && !d.fullName && !NOT_BARE.has(d.kind)), ref.file,
+    );
+    if (inFile.length || !ref.macro || seen.has(ref.macro)) return inFile;
+    // Code from a `quote` sees names of the place where the macro is called.
+    seen = new Set(seen).add(ref.macro);
+    const calls = this.uses(ref.macro.name).filter(
+      (call) => ['bare', 'macro'].includes(call.kind) && this.resolve(call, seen).includes(ref.macro),
+    );
+    return unique(calls.flatMap(({ path, file, group, macro }) => this.bare({ name, path, file, group, macro }, seen)));
+  }
+
+  /** `let` and names from mixins that a test sees. */
+  inGroup(group, name, seen = new Set()) {
+    if (!group || seen.has(group)) return [];
+    seen.add(group);
+    let last = group;
+    for (let g = group; g; g = g.outer) {
+      const lets = this.named(name).filter((d) => d.group === g);
+      const found = lets.length ? lets : this.fromMixins(g, name);
+      if (found.length) return found;
+      last = g;
+    }
+    if (last.shared) {
+      // Shared tests also see names of the groups that insert them.
+      const found = this.uses(last.shared.name)
+        .filter((use) => use.kind === 'shared_examples' && this.resolve(use).includes(last.shared))
+        .flatMap((use) => this.inGroup(use.inserted, name, seen));
+      if (found.length) return unique(found);
+    }
+    const setups = [...this.files.values()].flatMap(({ groups }) => groups).filter((g) => g.setup);
+    return unique(setups.flatMap((g) => this.fromMixins(g, name)));
+  }
+
+  /** The last `include` goes first. */
+  fromMixins(group, name) {
+    for (const mixin of group.mixins.toReversed()) {
+      const found = this.membersOf({ name: mixin, path: '' }, name, group.file);
+      if (found.length) return found;
+    }
+    return [];
+  }
+
+  trait(ref) {
+    if (!this.builds(ref.callee)) return [];
+    const types = this.constants(ref.of.name, ref.of.path, ref.file);
+    const same = (d) => this.constants(d.of.name, d.of.path, d.file).some((type) => types.includes(type));
+    return nearest(this.named(ref.name).filter((d) => d.kind === 'trait' && same(d)), ref.file);
+  }
+
+  /** Whether this is `build` of the language: a function of the program with this name goes first. */
+  builds(ref) {
+    return Boolean(ref.of) && ref.kind === 'bare' && this.bare(ref).length === 0;
+  }
+
+  /** Parameters of the `stub` for `sent.calls[0]`. */
+  stubCall(ref, seen) {
+    const calls = ref?.kind === 'index' ? ref.of : undefined;
+    if (calls?.kind !== 'member' || calls.name !== 'calls' || !calls.receiver) return undefined;
+    return this.resolve(calls.receiver, seen).find((d) => d.value?.kind === 'stub')?.value.params;
   }
 
   member(ref, seen) {
     const name = methodName(ref.name);
+    const call = this.stubCall(ref.receiver, seen);
+    if (call) return call.filter((d) => d.name === name);
     const type = ref.receiver && this.typeOf(ref.receiver, seen);
     if (type) return this.membersOf(type, name, type.file ?? ref.file);
     // The type is unknown: all fields and methods with this name match.
-    return nearest(this.named(name).filter((d) => d.owner && !d.fullName && d.kind !== 'variant'), ref.file);
+    return nearest(this.named(name).filter((d) => d.owner && !d.fullName && !['variant', 'let'].includes(d.kind)), ref.file);
   }
 
   argument(ref, seen) {
     const { callee } = ref;
     if (!callee) return [];
+    if (this.builds(callee)) return this.membersOf(callee.of, ref.name, ref.file).filter((d) => d.kind === 'field');
     const name = callee.kind === 'bare' && callee.name === 'new' ? { name: callee.path, path: '' } : null;
     const created = name ?? (callee.kind === 'member' && [...CREATORS, 'with'].includes(callee.name)
       && callee.receiver && this.typeOf(callee.receiver, seen));
@@ -166,6 +243,7 @@ class Project {
     if (ref.kind === 'member' && CREATORS.has(ref.name) && ref.receiver?.kind === 'const') {
       return this.typeOf(ref.receiver, seen);
     }
+    if (this.builds(ref)) return ref.name === 'build' ? { ...ref.of, file: ref.file } : { name: 'Array', path: '' };
     if (ref.kind === 'bare' && ref.name === 'new' && ref.path) return { name: ref.path, path: '' };
     const [decl, ...others] = preferred(ref, this.resolve(ref, seen));
     if (!decl || others.length) return undefined;
@@ -201,7 +279,17 @@ function methodName(name) {
 }
 
 function lastName(ref) {
+  if (ref.kind === 'shared_examples') return ref.name;
   return ref.kind === 'const' ? ref.name.split('::').at(-1) : methodName(ref.name);
+}
+
+function index(items) {
+  const byName = new Map();
+  for (const item of items) {
+    if (!byName.has(item.name)) byName.set(item.name, []);
+    byName.get(item.name).push(item);
+  }
+  return byName;
 }
 
 function unique(items) {
