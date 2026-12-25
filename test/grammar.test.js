@@ -92,6 +92,56 @@ test('contracts', () => {
   }
 });
 
+test('settings', () => {
+  const word = 'keyword.other.dzyga';
+  const env = 'support.function.builtin';
+  check('config App, prefix: "APP_"\n  url : String = env("URL", default: :info)\nend', ['config', 'storage.type'],
+    ['App', 'entity.name.type'], ['prefix', 'variable.parameter'], ['env', env], ['default', 'variable.parameter'],
+    [':info', 'constant.other.symbol'], ['end', 'keyword.control']);
+  check('module Shop\n  config App\n    secret key : String? =\n      env "KEY"\n    on :test, :staging\n      size = 1\n    end\n    x : Int = env("X")\n  end\nend',
+    ['config', 'storage.type'], ['secret', 'storage.modifier'], ['key', 'variable'], ['env', env], ['on', word],
+    [':test', 'constant.other.symbol'], ['end', 'keyword.control'], ['env', env], ['end', 'keyword.control'], ['end', 'keyword.control']);
+  check('mixin Db\n  secret password : String = env("PASSWORD")\nend', ['mixin', 'storage.type'], ['Db', 'entity.name.type'],
+    ['secret', 'storage.modifier'], ['env', env]);
+  check('environments :development, :test', ['environments', word], [':development', 'constant.other.symbol']);
+  // In other places these are ordinary names, also after a `config`.
+  for (const before of ['', 'config App\n  size : Int = 1\nend\n', 'mixin Db\n  size : Int = 1\nend\n', 'config App\ndef f\nend\n']) {
+    ordinary(`${before}x = env("HOME")`, 'env');
+    ordinary(`${before}x : String = env("HOME")`, 'env');
+    ordinary(`${before}on :test`, 'on');
+  }
+  ordinary('class A\n  x : String = env("A")\nend', 'env');
+  ordinary('mixin A\n  def f\n    env("A")\n  end\nend', 'env');
+  ordinary('env = 1', 'env');
+  ordinary('on(:test)', 'on');
+  ordinary('config = 5', 'config');
+  ordinary('config App.size', 'config');
+  ordinary('secret = 5', 'secret');
+  ordinary('secret(5)', 'secret');
+  ordinary('environments = 5', 'environments');
+  ordinary('environments(:test)', 'environments');
+  check('puts Dzyga.env, ENV["CITY"]', ['Dzyga', 'entity.name.type'], ['env', 'variable.other.property'], ['ENV', 'constant.other']);
+});
+
+test('actors, shared tables and parallel_map', () => {
+  check('shared Hits : Table(String, Int)', ['shared', 'storage.type'], ['Hits', 'entity.name.type'], ['Table', 'entity.name.type']);
+  ordinary('shared = 1', 'shared');
+  ordinary('shared Hits', 'shared');
+  ordinary('x.shared', 'shared');
+  for (const word of ['single', 'main']) {
+    check(`  ${word} actor Metrics`, [word, 'storage.modifier'], ['actor', 'storage.type'], ['Metrics', 'entity.name.type']);
+    ordinary(`${word} = 1`, word);
+    ordinary(`${word}(1)`, word);
+    ordinary(`${word} error`, word);
+  }
+  check('  def on_start', ['def', 'storage.type'], ['on_start', 'entity.name.function']);
+  check('rescue e : ActorDown', ['rescue', 'keyword.control'], ['ActorDown', 'entity.name.type']);
+  check('def f : Int raises ActorDown', ['raises', 'keyword.other'], ['ActorDown', 'entity.name.type']);
+  check('urls.parallel_map(limit: 10) { |url| url }', ['parallel_map', 'entity.name.function.member'],
+    ['limit', 'variable.parameter'], ['url', 'variable.parameter.block']);
+  check('urls.parallel_map(limit: 10, &:size)', ['parallel_map', 'entity.name.function.member'], [':size', 'constant.other.symbol']);
+});
+
 test('own new', () => {
   check('  def self.new(name : String) : User', ['def', 'storage.type'], ['self', 'variable.language'], ['new', 'entity.name.function']);
   check('    user = super(name: name.strip)', ['super', 'variable.language'], ['name', 'variable.parameter'], ['name', 'variable.other']);

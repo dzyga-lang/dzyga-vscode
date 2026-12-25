@@ -10,6 +10,8 @@ const MODIFIERS = new Set(
   ['private', 'internal', 'writable', 'lazy', 'abstract', 'secret', 'key', 'main', 'single'],
 );
 const COMPOUND = new Set(['+=', '-=', '*=', '/=', '%=', '??=', '<<=', '>>=', '&=', '|=', '^=']);
+// Settings: `env("NAME")`, `secret` and `on` are words of the language only here.
+const SETTINGS = new Set(['config', 'mixin']);
 const OPERATOR_METHODS = new Set(['+', '-', '*', '/', '%', '==', '<=>', '<<', '[']);
 const GROUPS = new Set(['describe', 'context', 'test', 'it', 'shared_examples']);
 const HOOKS = new Set(['before', 'after', 'around']);
@@ -31,6 +33,7 @@ const CLOSING = new Set([')', ']', '}', '}#', '?']);
  * - `field`: a field in a `factory`, `trait`: a trait in `build(User, :admin)`, the type is in `of`;
  * - `matcher`: a name after `should`;
  * - `shared_examples`: the text after `it_behaves_like`;
+ * - `environment`: `:test` after `on` in a `config` and next to `Dzyga.env`, `Dzyga` is in `of`;
  * - `super`: the method of the parent, in `name` is the method around it;
  * - `symbol`, `decorator`, `macro`, `self`.
  *
@@ -40,15 +43,34 @@ const CLOSING = new Set([')', ']', '}', '}#', '?']);
  * `{ name, tag }`, `shared` is the declaration of `shared_examples`, `setup` is true for
  * `test_setup`.
  *
+ * A table from `shared` has `element`: the type of its values.
+ *
  * A macro has `makes`: names of fields and methods that it creates from its arguments,
  * `{ prefix, suffix, kind }`. A call in the body of a type has `symbols`: these arguments.
  */
-function analyze(text) {
+function analyze(text, isSpinfile = false) {
   const tokens = tokenize(text);
+  if (isSpinfile) return { decls: environments(tokens), refs: [], groups: [] };
   // A field may be declared below a method, so we collect the fields first.
   const { decls } = pass(text, tokens, new Set());
   const fields = new Set(decls.filter((d) => d.kind === 'field').map((d) => `${d.owner}.${d.name}`));
   return pass(text, tokens, fields);
+}
+
+/** `environments :development, :test, :staging` in `Spinfile`. */
+function environments(tokens) {
+  const decls = [];
+  const isComma = (token) => token?.type === 'op' && token.text === ',';
+  tokens.forEach(({ type, text }, i) => {
+    if (type !== 'name' || text !== 'environments' || (i > 0 && tokens[i - 1].type !== 'newline')) return;
+    for (let j = i + 1; tokens[j]?.type === 'symbol'; j++) {
+      const { text: symbol, start, end } = tokens[j];
+      decls.push({ name: symbol.slice(1), kind: 'environment', start: start + 1, end });
+      if (!isComma(tokens[++j])) break;
+      while (tokens[j + 1]?.type === 'newline') j++;
+    }
+  });
+  return decls;
 }
 
 function pass(text, tokens, fields) {
@@ -223,6 +245,80 @@ function pass(text, tokens, fields) {
       ? { name, start: tokens[i].end, end: tokens[i].end + end } : undefined;
   }
 
+  /** The next token that is not a new line. */
+  function nextToken(i) {
+    do i++; while (tokens[i]?.type === 'newline');
+    return i;
+  }
+
+  /** `env("NAME", default: 5)` as the whole value of the field at `i`. */
+  function markEnv(i) {
+    let at = i + 2;
+    while (!isLineEnd(at) && !is(at, '=')) at++;
+    if (!is(at, '=')) return;
+    at = nextToken(at);
+    if (!isName(at) || tokens[at].text !== 'env') return;
+    const brackets = is(at + 1, '(') && !tokens[at + 1].space;
+    if (!brackets && tokens[at + 1]?.type !== 'string') return;
+    let end = brackets ? closing(at + 1) : at + 1;
+    // `env("NAME").upcase` calls a function of the program.
+    if (brackets && end > 0 && !isLineEnd(end + 1)) return;
+    if (brackets && end < 0) end = tokens.length;
+    while (!brackets && end < tokens.length && !(isLineEnd(end) && !is(end - 1, ','))) end++;
+    marks.set(at, () => {});
+    let depth = 0;
+    for (let j = at + 1; j < end; j++) {
+      if (is(j, '(', '[', '{', '#{')) depth++;
+      if (is(j, ')', ']', '}', '}#')) depth--;
+      if (depth === (brackets ? 1 : 0) && isName(j) && tokens[j].text === 'default' && is(j + 1, ':')) marks.set(j, () => {});
+    }
+  }
+
+  function markEnvironment(i, extra) {
+    const { text: symbol, start } = tokens[i];
+    marks.set(i, () => refer(i, 'environment', { name: symbol.slice(1), start: start + 1, ...extra }));
+  }
+
+  /** `on :development, :test` in a `config`. It is closed with `end`, although it has no `do`. */
+  function openOn(i) {
+    for (let j = i + 1; tokens[j]?.type === 'symbol'; j = nextToken(j + 1)) {
+      markEnvironment(j);
+      if (!is(j + 1, ',')) break;
+    }
+    push('on');
+  }
+
+  /** `shared Sessions : Table(String, User)` */
+  function sharedTable(i) {
+    const fullName = (path() ? `${path()}::` : '') + tokens[i].text;
+    const decl = { owner: path(), path: path(), fullName, type: typeAfter(i + 1) };
+    if (isConst(i + 2) && tokens[i + 2].text === 'Table') {
+      // This is always the table of the language, even if the program has its own `Table`.
+      marks.set(i + 2, () => {});
+      decl.type = { name: 'Table', path: '', builtin: true };
+      let value = -1;
+      let depth = 0;
+      for (let j = i + 3; j < tokens.length && !(depth === 0 && j > i + 3); j++) {
+        if (is(j, '(', '[')) depth++;
+        if (is(j, ')', ']')) depth--;
+        if (depth === 1 && is(j, ',')) value = nextToken(j);
+      }
+      const last = isConst(value) ? lastConst(value) + 1 : -1;
+      if (is(last, ')') || (is(last, '?') && is(last + 1, ')'))) decl.element = { name: constName(value), path: path() };
+    }
+    declare(i, 'constant', decl);
+  }
+
+  /** `Dzyga.env == :test`, `:test != Dzyga.env` and `case Dzyga.env`. We are at `Dzyga`. */
+  function markDzygaEnv(i) {
+    if (!is(i + 1, '.') || !isName(i + 2) || tokens[i + 2].text !== 'env') return;
+    const extra = { of: tokenRefs[i] };
+    if (is(i + 3, '==', '!=') && tokens[i + 4]?.type === 'symbol') markEnvironment(i + 4, extra);
+    const before = refs.findLast((ref) => ref.kind === 'symbol' && ref.end === tokens[i - 2]?.end);
+    if (is(i - 1, '==', '!=') && before) Object.assign(before, { kind: 'environment', ...extra });
+    if (is(i - 1, 'case') && isLineEnd(i + 3) && top().kind === 'case') top().environment = extra;
+  }
+
   /** Words of tests that are special only in their own place. Returns whether it was one of them. */
   function testWord(i) {
     const { text: word } = tokens[i];
@@ -370,6 +466,10 @@ function pass(text, tokens, fields) {
       const decl = declare(last, kind, { owner: outer, fullName, parents: [] });
       const base = isLineEnd(last + 1) || !is(last + 1, '(') ? last + 1 : closing(last + 1) + 1;
       if (is(base, '<') && isConst(base + 1)) decl.parents.push(constName(base + 1));
+      if (kind === 'config' && is(last + 1, ',')) {
+        const prefix = nextToken(last + 1);
+        if (isName(prefix) && tokens[prefix].text === 'prefix' && is(prefix + 1, ':')) marks.set(prefix, () => {});
+      }
       push(kind, { barrier: true, type: fullName, decl });
     });
   }
@@ -502,6 +602,7 @@ function pass(text, tokens, fields) {
         frame.vars = new Map();
         for (let j = i + 1; !isLineEnd(j) && !is(j, 'then', 'if'); j++) {
           if (isName(j)) marks.set(j, () => declareLocal(j, 'variable', frame.vars));
+          if (frame.environment && tokens[j].type === 'symbol') markEnvironment(j, frame.environment);
         }
         return;
       case 'rescue':
@@ -570,6 +671,7 @@ function pass(text, tokens, fields) {
     }
     const outer = is(i - 1, '::') && isConst(i - 2) ? tokenRefs[i - 2] : undefined;
     refer(i, 'const', { name: (outer ? `${outer.fullName ?? outer.name}::` : '') + tokens[i].text });
+    if (!outer && tokens[i].text === 'Dzyga') markDzygaEnv(i);
   }
 
   /** Symbols in the arguments of a call that takes the whole statement. */
@@ -625,6 +727,22 @@ function pass(text, tokens, fields) {
     return true;
   }
 
+  /** Whether this word before a declaration is not an ordinary name. */
+  function isModifier(i) {
+    const { text: word } = tokens[i];
+    if (!MODIFIERS.has(word)) return false;
+    if (word === 'secret' && !SETTINGS.has(top().decl?.kind)) return false;
+    if (word === 'single' || word === 'main') return isName(i + 1) && tokens[i + 1].text === 'actor' && isConst(i + 2);
+    return isName(i + 1) || isInsertion(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro');
+  }
+
+  /** `config App`, but not `config App.size`: that is a call with an argument. */
+  function declaresType(i) {
+    if (!TYPE_WORDS.has(tokens[i].text) || !isConst(i + 1)) return false;
+    const after = lastConst(i + 1) + 1;
+    return !is(after, '.', '?.', '[') && (tokens[i].text === 'config' || !is(after, ','));
+  }
+
   function name(i) {
     const { text } = tokens[i];
     const frame = top();
@@ -635,7 +753,7 @@ function pass(text, tokens, fields) {
     if (text === 'stub' && (startsStatement(i) || is(i - 1, '=')) && openStub(i)) return;
     if (startsStatement(i) && (testWord(i) || openContract(i))) return;
     if (startsDeclaration(i)) {
-      if (TYPE_WORDS.has(text) && isConst(i + 1)) return openType(text, i + 1);
+      if (declaresType(i)) return openType(text, i + 1);
       if (text === 'decorator' && isName(i + 1)) return openMethod(i, 'decorator');
       if ((text === 'extend' || text === 'patch') && isConst(i + 1)) {
         marks.set(lastConst(i + 1), () => {
@@ -645,21 +763,16 @@ function pass(text, tokens, fields) {
         return;
       }
       if (text === 'shared' && isConst(i + 1) && is(i + 2, ':')) {
-        marks.set(i + 1, () => {
-          const fullName = (path() ? `${path()}::` : '') + tokens[i + 1].text;
-          declare(i + 1, 'constant', { owner: path(), path: path(), fullName, type: typeAfter(i + 2) });
-        });
+        marks.set(i + 1, () => sharedTable(i + 1));
         return;
       }
-      // `on :test` in `config` is closed with `end`, although it has no `do`.
-      if (text === 'on' && tokens[i + 1]?.type === 'symbol') push('on');
-      if (MODIFIERS.has(text) && (isName(i + 1) || isInsertion(i + 1) || is(i + 1, 'def', 'class', 'struct', 'enum', 'module', 'mixin', 'macro'))) {
-        return;
-      }
+      if (text === 'on' && frame.decl?.kind === 'config' && tokens[i + 1]?.type === 'symbol') return openOn(i);
+      if (isModifier(i)) return;
       // `private` on its own line closes everything below it.
       if (text === 'private' && frame.decl && isLineEnd(i + 1)) return;
       if (frame.decl && is(i + 1, ':')) {
         declare(i, 'field', { owner: path(), path: path(), type: typeAfter(i + 1) });
+        if (SETTINGS.has(frame.decl.kind)) markEnv(i);
         return;
       }
       if (frame.kind === 'enum') {
@@ -672,6 +785,11 @@ function pass(text, tokens, fields) {
       if (text === 'let' && isName(i + 1) && assignment(i + 1)) return;
       if (frame.kind === 'factory' && is(i + 1, '=')) {
         refer(i, 'field', { of: frame.of, write: true });
+        return;
+      }
+      // The field can also be from a mixin.
+      if (frame.kind === 'on' && is(i + 1, '=')) {
+        refer(i, 'field', { of: { name: path(), path: '' }, write: true });
         return;
       }
       if (assignment(i)) {
@@ -743,8 +861,10 @@ function pass(text, tokens, fields) {
       if (!isName(i) && !isConst(i) && !is(i, 'self', 'super')) return undefined;
       let last = i;
       if (is(i + 1, '(') && !tokens[i + 1].space) last = closing(i + 1);
+      // `Sessions[key]`
+      if (last > 0 && is(last + 1, '[') && !tokens[last + 1].space) last = closing(last + 1);
       if (last < 0) return undefined;
-      if (isLineEnd(last + 1)) return tokenRefs[i];
+      if (isLineEnd(last + 1)) return tokenRefs[is(last, ']') ? last : i];
       if (!is(last + 1, '.', '?.', '::')) return undefined;
       i = last + 2;
     }

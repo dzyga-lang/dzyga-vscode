@@ -18,6 +18,12 @@
       "include": "#def"
     },
     {
+      "include": "#config"
+    },
+    {
+      "include": "#settings-mixin"
+    },
+    {
       "include": "#declaration"
     },
     {
@@ -283,6 +289,67 @@
         }
       ]
     },
+    "config": {
+      "begin": "^([ \\t]*)(config)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)(?![A-Za-z0-9_:.\\[]|\\?\\.)",
+      "end": "^(?=\\1(?:end|def|class|struct|enum|module|mixin|macro)(?![A-Za-z0-9_]))",
+      "beginCaptures": {
+        "2": {
+          "name": "storage.type.dzyga"
+        },
+        "3": {
+          "name": "entity.name.type.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "match": "^[ \\t]*(on)(?=[ \\t]+:[A-Za-z_])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dzyga"
+            }
+          }
+        },
+        {
+          "include": "#env"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "settings-mixin": {
+      "begin": "^([ \\t]*)(mixin)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)",
+      "end": "^(?=\\1(?:end|def|class|struct|enum|module|mixin|macro)(?![A-Za-z0-9_]))",
+      "beginCaptures": {
+        "2": {
+          "name": "storage.type.dzyga"
+        },
+        "3": {
+          "name": "entity.name.type.dzyga"
+        }
+      },
+      "patterns": [
+        {
+          "begin": "^(?=[ \\t]*(?:secret[ \\t]+)?[a-z_][A-Za-z0-9_]*[ \\t]+:[ \\t][^#\"]*=[ \\t]*env(?:\\(|[ \\t]+\"))",
+          "end": "$",
+          "patterns": [
+            {
+              "include": "#env"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "env": {
+      "match": "(?<![A-Za-z0-9_.])env(?=\\(|[ \\t]+\")",
+      "name": "support.function.builtin.dzyga"
+    },
     "declaration": {
       "patterns": [
         {
@@ -320,7 +387,7 @@
           }
         },
         {
-          "match": "(?<![A-Za-z0-9_])(?:(main|single)[ \\t]+)?(actor|error|config|supervisor|extend|patch|use|shared)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)",
+          "match": "(?<![A-Za-z0-9_])(?:(main|single)[ \\t]+(?=actor))?(actor|error|supervisor|extend|patch|use)[ \\t]+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)",
           "captures": {
             "1": {
               "name": "storage.modifier.dzyga"
@@ -329,6 +396,17 @@
               "name": "storage.type.dzyga"
             },
             "3": {
+              "name": "entity.name.type.dzyga"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(shared)[ \\t]+([A-Z][A-Za-z0-9_]*)(?=[ \\t]+:)",
+          "captures": {
+            "1": {
+              "name": "storage.type.dzyga"
+            },
+            "2": {
               "name": "entity.name.type.dzyga"
             }
           }
@@ -403,7 +481,7 @@
           }
         },
         {
-          "match": "^[ \\t]*(on)(?=[ \\t]+(?:[A-Z]|:[a-z]))",
+          "match": "^[ \\t]*(on)(?=[ \\t]+[A-Z])",
           "captures": {
             "1": {
               "name": "keyword.other.dzyga"
@@ -444,6 +522,14 @@
         },
         {
           "match": "^[ \\t]*(around)(?=[ \\t]+(?:do(?:[ \\t]|$)|tag:))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dzyga"
+            }
+          }
+        },
+        {
+          "match": "^(environments)(?=[ \\t]+:[a-z0-9_]+[ \\t]*(?:,|#|$))",
           "captures": {
             "1": {
               "name": "keyword.other.dzyga"
