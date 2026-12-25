@@ -170,7 +170,7 @@ test('unfinished text', () => {
   assert.equal(open('def a(x : Int)\n  if x\n\ndef b(y : Int)\n  ‹y\nend').definition, '4:7');
   const text = 'class A(\n def f("#{ if |x -> { in :a, "" """ rescue e } ]) = :: . @ def self. ->( for in\n' +
     'macro m(\nquote\ndef $("#{\n$(\ndef $a=(\nx = stub A.b(\nmatcher m(\nfactory A do\ntrait :x do\nbuild(A, :x, ' +
-    '\ndescribe "a", [ do\nit_behaves_like "a\nit_behaves_like "b" do\nlet\nshould a(\nsent.calls[0].a ] ]';
+    '\ndescribe "a", tags: [ do\nit_behaves_like "a\nit_behaves_like "b" do\nlet\nshould a(\nsent.calls[0].a ] ]';
   for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(i));
   for (let i = 0; i <= text.length; i++) new Project().set('a', text.slice(0, i));
 });
@@ -292,6 +292,60 @@ test('mixin from test_setup', () => {
   const files = { 'setup.dzg': setup, 'mixin.dzg': mixin };
   assert.equal(open({ ...files, 'a.dzg': 'test "a", tags: [:api] do\n  ‹login\nend' }).definition, 'mixin.dzg:2:7');
   assert.equal(open({ ...files, 'a.dzg': '‹login' }).definition, '');
+
+  // A tag of a group and of one test, a tag of one test does not work for `before`.
+  const group = (tags, body, own = '') => `describe "a"${tags} do\n  before do\n    ${body}\n  end\n  it "b"${own} do\n    login\n  end\nend`;
+  const api = ', tags: [:db, :api]';
+  assert.equal(open({ ...files, 'a.dzg': group(api, '‹login') }).definition, 'mixin.dzg:2:7');
+  assert.equal(open({ ...files, 'a.dzg': group('', '‹login', api) }).definition, '');
+  assert.equal(open({ ...files, 'a.dzg': group('', 'x', api).replace('login', '‹login') }).definition, 'mixin.dzg:2:7');
+  assert.equal(open({ ...files, 'a.dzg': group(', tags: [:db]', '‹login') }).definition, '');
+
+  // Hooks of `test_setup` need the same tag.
+  const hook = (tag) => `test_setup do\n  include Helpers, tag: :api\n  before${tag} do\n    ‹login\n  end\nend`;
+  assert.equal(open({ 'mixin.dzg': mixin, 'a.dzg': hook(' tag: :api') }).definition, 'mixin.dzg:2:7');
+  assert.equal(open({ 'mixin.dzg': mixin, 'a.dzg': hook('') }).definition, '');
+});
+
+test('names created by a macro', () => {
+  const source = [
+    'mixin Auditable',
+    '  macro audited(name, type)',
+    '    field = name.value',
+    '    stored = "old_#{field}"',
+    '    quote',
+    '      private $(stored) : $type',
+    '      $(field) : $type',
+    '      def $("#{field}=")(value : $type)',
+    '      end',
+    '      def $("#{field}?") : Bool',
+    '      end',
+    '    end',
+    '  end',
+    'end',
+    'class Settings',
+    '  include Auditable',
+    '  audited :theme, String',
+    '  def f',
+    '    puts theme, old_theme',
+    '  end',
+    'end',
+    'class Other',
+    'end',
+    's = Settings.new(theme: "a")',
+    's.theme = "b"',
+    'puts s.theme?, s.theme',
+    'puts Other.new.theme',
+  ].join('\n');
+  for (const [name, count] of [['theme,', 2], ['old_theme', 1], ['theme:', 1], ['theme =', 1], ['theme?', 1]]) {
+    assert.equal(at(source, name, count).definition, '17:12', name);
+  }
+  assert.equal(at(source, 'theme =').references, '17:12 19:10 24:18 25:3 26:18');
+  assert.equal(at(source, 'theme?').references, '17:12 26:8');
+  // The order in the macro does not matter: the argument of `new` is the field, not the setter.
+  const reversed = 'macro m(a)\n  quote\n    def $("#{a.value}=")(v : Int)\n    end\n    $(a.value) : Int\n  end\nend\nclass A\n  m :size\nend\n';
+  assert.equal(open(`${reversed}A.new(‹size: 1)`).definition, '9:6');
+  assert.equal(open(source.replace(/theme$/, '‹theme')).definition, '');
 });
 
 test('shared_examples', () => {

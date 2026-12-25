@@ -7,7 +7,7 @@ Support for the [Dzyga](https://github.com/dzyga-lang/dzyga) language: `.dzg` fi
 - Highlighting, including code inside `#{}` and ` ```dzyga ` blocks in Markdown. Things the language does not have (`'text'`, `;`, `||=`, `**`, names with non-ASCII letters) are marked as errors.
 - Indentation, bracket pairs, comments with `Cmd+/`, block folding.
 - Outline and go to symbol in the file with `Cmd+Shift+O`.
-- Go to definition: `F12` or `Cmd`+click. Works for classes, methods, fields, constants, variables and parameters, also across files. In tests it also finds `let`, `matcher`, traits and fields of factories, `shared_examples` and parameters of `stub`.
+- Go to definition: `F12` or `Cmd`+click. Works for classes, methods, fields, constants, variables and parameters, also across files. In tests it also finds `let`, `matcher`, traits and fields of factories, `shared_examples` and parameters of `stub`. A field or a method that a macro made from a symbol, like `audited :theme`, leads to that symbol.
 - Find references: `Shift+F12`. Search for a definition in the whole project: `Cmd+T`.
 - Snippets: `def`, `defn`, `class`, `struct`, `enum`, `module`, `error`, `if`, `ife`, `ift`, `while`, `for`, `case`, `begin`, `do`, `->`.
 - The ▶ button and the "Dzyga: Run File" command. Errors, warnings and `panic` go to Problems.

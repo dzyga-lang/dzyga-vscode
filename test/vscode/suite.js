@@ -71,6 +71,13 @@ exports.run = async () => {
   const found = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'User');
   assert.ok(found.some((s) => s.name === 'User' && s.location.uri.path.endsWith('user.dzg')));
 
+  const tests = 'mixin Helpers\n  let zebra = 1\nend\nmatcher zebra_ok\nend\nshared_examples "zebra list" do\nend\n';
+  await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(main.uri, '../tests.dzg'), Buffer.from(tests));
+  await wait(2000);
+  const kinds = (await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'zebra'))
+    .map((s) => `${vscode.SymbolKind[s.kind]} ${s.name}`).sort();
+  assert.deepEqual(kinds, ['Function zebra list', 'Function zebra_ok', 'Variable zebra']);
+
   // Enter after a line that opens a block adds an indent, and `end` removes it.
   const typed = await vscode.workspace.openTextDocument({ language: 'dzyga', content: '' });
   const editor = await vscode.window.showTextDocument(typed);
@@ -81,5 +88,13 @@ exports.run = async () => {
     await wait(200);
   }
   assert.equal(editor.document.getText(), 'items.each do |n|\n  puts n\nend');
+
+  const stubbed = await vscode.workspace.openTextDocument({ language: 'dzyga', content: '' });
+  const stubEditor = await vscode.window.showTextDocument(stubbed);
+  for (const text of ['sent = stub Http.now : Int', '\n', '5', '\n', 'e', 'n', 'd']) {
+    await vscode.commands.executeCommand('type', { text });
+    await wait(200);
+  }
+  assert.equal(stubEditor.document.getText(), 'sent = stub Http.now : Int\n  5\nend');
   console.log('the check in VS Code passed');
 };

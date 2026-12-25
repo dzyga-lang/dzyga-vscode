@@ -13,6 +13,8 @@ class Project {
   byName = null;
   /** Uses by name, collected the same way. */
   usesByName = null;
+  /** Names that macros create in types, by the full name of the type. */
+  madeByType = null;
 
   set(file, text) {
     const found = analyze(text);
@@ -28,6 +30,7 @@ class Project {
   changed() {
     this.byName = null;
     this.usesByName = null;
+    this.madeByType = null;
   }
 
   /** Declarations for the name under the cursor. */
@@ -80,7 +83,8 @@ class Project {
   together(decl) {
     if (decl.kind === 'module') return this.named(decl.name).filter((d) => d.kind === 'module' && d.fullName === decl.fullName);
     if (!decl.owner || decl.fullName) return [decl];
-    return this.named(decl.name).filter((d) => d.owner === decl.owner && d.file === decl.file && !d.fullName);
+    return this.named(decl.name).filter((d) => d.owner === decl.owner && d.file === decl.file && !d.fullName)
+      .concat(this.made({ fullName: decl.owner, file: decl.file }, decl.name));
   }
 
   resolve(ref, seen = new Set()) {
@@ -148,13 +152,14 @@ class Project {
   }
 
   /** `let` and names from mixins that a test sees. */
-  inGroup(group, name, seen = new Set()) {
+  inGroup(group, name, seen = new Set(), tags = []) {
     if (!group || seen.has(group)) return [];
     seen.add(group);
     let last = group;
+    for (let g = group; g; g = g.outer) tags = [...tags, ...g.tags];
     for (let g = group; g; g = g.outer) {
       const lets = this.named(name).filter((d) => d.group === g);
-      const found = lets.length ? lets : this.fromMixins(g, name);
+      const found = lets.length ? lets : this.fromMixins(g, name, tags);
       if (found.length) return found;
       last = g;
     }
@@ -162,17 +167,17 @@ class Project {
       // Shared tests also see names of the groups that insert them.
       const found = this.uses(last.shared.name)
         .filter((use) => use.kind === 'shared_examples' && this.resolve(use).includes(last.shared))
-        .flatMap((use) => this.inGroup(use.inserted, name, seen));
+        .flatMap((use) => this.inGroup(use.inserted, name, seen, tags));
       if (found.length) return unique(found);
     }
     const setups = [...this.files.values()].flatMap(({ groups }) => groups).filter((g) => g.setup);
-    return unique(setups.flatMap((g) => this.fromMixins(g, name)));
+    return unique(setups.flatMap((g) => this.fromMixins(g, name, tags)));
   }
 
-  /** The last `include` goes first. */
-  fromMixins(group, name) {
-    for (const mixin of group.mixins.toReversed()) {
-      const found = this.membersOf({ name: mixin, path: '' }, name, group.file);
+  /** The last `include` goes first. `include Api, tag: :api` works only for tests with this tag. */
+  fromMixins(group, name, tags) {
+    for (const mixin of group.mixins.filter(({ tag }) => !tag || tags.includes(tag)).reverse()) {
+      const found = this.membersOf({ name: mixin.name, path: '' }, name, group.file);
       if (found.length) return found;
     }
     return [];
@@ -218,13 +223,38 @@ class Project {
     return this.resolve(callee, seen).flatMap((d) => d.params ?? []).filter((d) => d.name === ref.name);
   }
 
+  /** `audited :theme` creates `theme`: its declaration is the symbol in the call. */
+  made(type, name) {
+    if (!this.madeByType) {
+      // To find a macro we look for members of types: at that moment nothing is made yet.
+      this.madeByType = new Map();
+      const all = [];
+      for (const { refs } of this.files.values()) {
+        for (const call of refs.filter((ref) => ref.symbols?.length)) {
+          const makes = this.resolve(call).flatMap((d) => d.makes ?? []);
+          for (const { prefix, suffix, kind } of makes) {
+            const setter = suffix.endsWith('=');
+            for (const { name: symbol, start, end } of call.symbols) {
+              const full = prefix + symbol + (setter ? suffix.slice(0, -1) : suffix);
+              all.push({ name: full, kind, setter, start, end, file: call.file, owner: call.path });
+            }
+          }
+        }
+      }
+      this.madeByType = index(all, 'owner');
+    }
+    return (this.madeByType.get(type.fullName) ?? []).filter((d) => d.name === name && d.file === type.file);
+  }
+
   /** Members of the type, or of its parent and mixins if the type has none. */
   membersOf(type, name, file, seen = new Set()) {
     const types = this.constants(type.name, type.path, file).filter((d) => TYPES.has(d.kind));
     const members = this.named(name).filter((d) => !d.fullName);
     // A built-in type: only what `extend` added is visible.
     if (!types.length) return members.filter((d) => d.owner === type.name);
-    const own = unique(types.flatMap((t) => nearest(members.filter((d) => d.owner === t.fullName), t.file)));
+    const own = unique(types.flatMap((t) => nearest(members.filter((d) => d.owner === t.fullName), t.file)))
+      // A field and its setter can come from one symbol, so these are not compared by place.
+      .concat(types.flatMap((t) => this.made(t, name)));
     if (own.length) return own;
     return unique(types.filter((t) => !seen.has(t)).flatMap((t) => {
       seen.add(t);
@@ -283,13 +313,13 @@ function lastName(ref) {
   return ref.kind === 'const' ? ref.name.split('::').at(-1) : methodName(ref.name);
 }
 
-function index(items) {
-  const byName = new Map();
+function index(items, key = 'name') {
+  const found = new Map();
   for (const item of items) {
-    if (!byName.has(item.name)) byName.set(item.name, []);
-    byName.get(item.name).push(item);
+    if (!found.has(item[key])) found.set(item[key], []);
+    found.get(item[key]).push(item);
   }
-  return byName;
+  return found;
 }
 
 function unique(items) {
