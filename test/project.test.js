@@ -578,7 +578,7 @@ test('examples: every own name has a definition', { skip }, () => {
     'raises', 'puts', 'panic', 'loop', 'around', 'end', 'new', 'gets', 'exit',
     'it', 'before', 'assert',
     'borrow', 'mut', 'forall', 'memoized', 'build', 'build_list', 'sequence',
-    'timeout', 'tag', 'tags', 'serial',
+    'timeout', 'tag', 'tags', 'serial', 'limit',
   ]);
   const kinds = ['bare', 'named', 'symbol', 'decorator', 'field', 'trait', 'matcher', 'shared_examples'];
   // `level : Symbol` takes any symbol, it is not a variant and is not declared anywhere.
